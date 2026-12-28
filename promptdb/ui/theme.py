@@ -1,4 +1,7 @@
 """Modern palette, typography and Qt stylesheet (Linear/Raycast-inspired)."""
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent / "assets"
 
 LIGHT = dict(
     ground="#F3F4F6",      # sidebar
@@ -12,6 +15,7 @@ LIGHT = dict(
     line="#E5E7EB",        # crisp hairlines
     line_strong="#D1D5DB", # input borders
     accent="#4F46E5",      # modern indigo
+    accent_text="#4F46E5", # indigo for text
     accent_hover="#4338CA",
     accent_soft="#EEF2FF", # soft selection tint
     on_accent="#FFFFFF",
@@ -23,6 +27,8 @@ LIGHT = dict(
     danger="#DC2626",
     danger_soft="#FEF2F2",
     danger_border="#FECACA",
+    added="#047857",       # text added since an old version
+    added_soft="#D1FAE5",
 )
 
 DARK = dict(
@@ -37,6 +43,7 @@ DARK = dict(
     line="#252C3D",        # crisp hairlines
     line_strong="#31394F", # input borders
     accent="#6366F1",      # luminous indigo
+    accent_text="#A5B4FC", # lighter indigo, readable as text
     accent_hover="#818CF8",
     accent_soft="#232846", # soft selection tint
     on_accent="#FFFFFF",
@@ -48,6 +55,8 @@ DARK = dict(
     danger="#F87171",
     danger_soft="#2E1A1F",
     danger_border="#5C2B33",
+    added="#6EE7B7",       # text added since an old version
+    added_soft="#12352B",
 )
 
 # Balanced, modern dot/spine colour per prompt kind (legible in both themes).
@@ -73,6 +82,8 @@ def colors(dark: bool) -> dict:
 
 def stylesheet(dark: bool) -> str:
     c = colors(dark)
+    chevron = (ASSETS / f"chevron-{'dark' if dark else 'light'}.svg").as_posix()
+    check = (ASSETS / "check.svg").as_posix()
     return f"""
     * {{
         font-family: "{BODY}";
@@ -141,7 +152,7 @@ def stylesheet(dark: bool) -> str:
         padding: 2px 8px;
         font-size: 8.5pt;
         font-weight: 500;
-        color: {c['accent']};
+        color: {c['accent_text']};
     }}
     #navCount {{
         color: {c['muted']};
@@ -224,9 +235,30 @@ def stylesheet(dark: bool) -> str:
     QPushButton#sidebarBtn:hover {{
         background: {c['accent_soft']};
         border-color: {c['accent']};
-        color: {c['accent']};
+        color: {c['accent_text']};
     }}
-    QPushButton::menu-indicator {{ image: none; }}
+    QPushButton::menu-indicator {{
+        image: url("{chevron}");
+        width: 12px;
+        height: 12px;
+        subcontrol-origin: padding;
+        subcontrol-position: center right;
+        right: 10px;
+    }}
+    QPushButton[menu="true"] {{ padding-right: 28px; }}
+    QCheckBox::indicator {{
+        width: 15px;
+        height: 15px;
+        border: 1px solid {c['line_strong']};
+        border-radius: 4px;
+        background: {c['surface']};
+    }}
+    QCheckBox::indicator:hover, QCheckBox::indicator:focus {{ border-color: {c['accent']}; }}
+    QCheckBox::indicator:checked {{
+        background: {c['accent']};
+        border-color: {c['accent']};
+        image: url("{check}");
+    }}
 
     QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
         background: {c['surface']};
@@ -257,7 +289,12 @@ def stylesheet(dark: bool) -> str:
     }}
     QComboBox::drop-down {{
         border: none;
-        width: 22px;
+        width: 24px;
+    }}
+    QComboBox::down-arrow {{
+        image: url("{chevron}");
+        width: 12px;
+        height: 12px;
     }}
     QComboBox QAbstractItemView {{
         background: {c['surface']};
@@ -303,6 +340,16 @@ def stylesheet(dark: bool) -> str:
         color: {c['ink']};
     }}
 
+    #versions::item {{
+        padding: 7px 10px;
+        border-radius: 8px;
+    }}
+    #versions::item:hover {{ background: {c['hover']}; }}
+    #versions::item:selected {{
+        background: {c['accent_soft']};
+        color: {c['accent_text']};
+    }}
+
     QMenu {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
@@ -315,7 +362,7 @@ def stylesheet(dark: bool) -> str:
     }}
     QMenu::item:selected {{
         background: {c['accent_soft']};
-        color: {c['accent']};
+        color: {c['accent_text']};
     }}
     QMenu::separator {{
         height: 1px;
@@ -339,7 +386,7 @@ def stylesheet(dark: bool) -> str:
         color: {c['ink']};
     }}
     QTabBar::tab:selected {{
-        color: {c['accent']};
+        color: {c['accent_text']};
         font-weight: 600;
         border-bottom-color: {c['accent']};
     }}
@@ -372,7 +419,7 @@ def stylesheet(dark: bool) -> str:
 
     #noticeBar {{
         background: {c['accent_soft']};
-        color: {c['accent']};
+        color: {c['accent_text']};
         border-top: 1px solid {c['line']};
         font-size: 9pt;
         font-weight: 600;

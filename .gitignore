@@ -1,4 +1,4 @@
-﻿__pycache__/
+__pycache__/
 *.py[cod]
 .idea/
 .vscode/*
@@ -20,6 +20,17 @@ pip-wheel-metadata/
 *.db-shm
 *.db-wal
 backups/
-.agents/
 build/
 dist/
+
+# Secrets and personal tool settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.superpowers/
+
+# Operating system files
+Thumbs.db
+desktop.ini
+.DS_Store

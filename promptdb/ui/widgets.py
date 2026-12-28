@@ -33,10 +33,20 @@ def button(text, action, name=""):
     return widget
 
 
+def menu_button(text, menu, name=""):
+    widget = QPushButton(text)
+    widget.setObjectName(name)
+    widget.setProperty("menu", "true")
+    widget.setAutoDefault(False)
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    menu.setParent(widget, menu.windowFlags())
+    widget.setMenu(menu)
+    return widget
+
+
 def divider():
     line = QFrame()
     line.setObjectName("divider")
-    line.setFrameShape(QFrame.Shape.HLine)
     line.setFixedHeight(1)
     return line
 
@@ -77,14 +87,23 @@ def swatch(color: str) -> QIcon:
     return QIcon(pixmap)
 
 
-def ask(parent, text, yes, no) -> bool:
+def dropped_file(event, types):
+    """Path of a dragged local file of one of these types, or None."""
+    for url in event.mimeData().urls():
+        if url.isLocalFile() and url.toLocalFile().lower().endswith(types):
+            return url.toLocalFile()
+    return None
+
+
+def ask(parent, text, yes, no, default=False) -> bool:
+    """A yes/no question. Enter means no unless default is True."""
     box = QMessageBox(parent)
     box.setWindowTitle("PROMPT DB")
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(text)
-    accept = box.addButton(yes, QMessageBox.ButtonRole.DestructiveRole)
+    accept = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole if default else QMessageBox.ButtonRole.DestructiveRole)
     refuse = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(refuse)
+    box.setDefaultButton(accept if default else refuse)
     box.setEscapeButton(refuse)
     box.exec()
     return box.clickedButton() is accept
@@ -207,7 +226,7 @@ class NavDelegate(QStyledItemDelegate):
             painter.setBrush(QColor(c["surface"] if selected else c["raised"]))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(pill_rect, 6, 6)
-            painter.setPen(QColor(c["accent"] if selected else c["muted"]))
+            painter.setPen(QColor(c["accent_text"] if selected else c["muted"]))
             painter.drawText(pill_rect.toRect(), Qt.AlignmentFlag.AlignCenter, text)
             right -= pill_w + 6
 
@@ -215,7 +234,7 @@ class NavDelegate(QStyledItemDelegate):
         font.setPointSizeF(9.5)
         font.setWeight(QFont.Weight.DemiBold if selected else QFont.Weight.Medium)
         painter.setFont(font)
-        painter.setPen(QColor(c["accent"] if selected else c["ink_soft"]))
+        painter.setPen(QColor(c["accent_text"] if selected else c["ink_soft"]))
         label_text = index.data(Qt.ItemDataRole.DisplayRole) or ""
         fitted = QFontMetrics(font).elidedText(label_text, Qt.TextElideMode.ElideRight, right - left)
         painter.drawText(QRect(left, rect.top(), right - left, rect.height()),
@@ -327,7 +346,7 @@ class PromptDelegate(QStyledItemDelegate):
         if prompt.model:
             chips.append((prompt.model, c["hover"], c["muted"]))
         for tag in prompt.tags[:2]:
-            chips.append((f"#{tag}", c["accent_soft"], c["accent"]))
+            chips.append((f"#{tag}", c["accent_soft"], c["accent_text"]))
 
         for text, bg, fg in chips:
             elided = fm.elidedText(text, Qt.TextElideMode.ElideRight, 110)

@@ -2,14 +2,17 @@
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout,
+from PyQt6.QtGui import QColor, QKeySequence, QShortcut, QTextCharFormat
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout,
                              QLineEdit, QListWidget, QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import connect
+from ..compare import diff
 from ..store import KINDS, NEGATIVE_KINDS
 from . import theme
-from .widgets import PromptText, SlotHighlighter, ask, button, label, local_date, swatch
+from .widgets import PromptText, SlotHighlighter, ask, button, dropped_file, label, local_date, swatch
+
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 
 class EditorDialog(QDialog):
@@ -85,6 +88,10 @@ class EditorDialog(QDialog):
         layout.addLayout(grid, 1)
         layout.addLayout(actions)
 
+        # The text fields would swallow a dropped file and insert its path.
+        for field in (self.title, self.description, self.body, self.negative, self.tags, self.model, self.notes):
+            field.setAcceptDrops(False)
+        self.setAcceptDrops(True)
         self.kind.currentIndexChanged.connect(self.show_negative)
         self.show_negative()
         self.set_image(self.image_path)
@@ -107,9 +114,17 @@ class EditorDialog(QDialog):
 
     def choose_image(self):
         path, _ = QFileDialog.getOpenFileName(self, self.t("choose_image"), "",
-                                              self.t("images") + " (*.png *.jpg *.jpeg *.webp *.gif *.bmp)")
+                                              self.t("images") + f" ({' '.join('*' + kind for kind in IMAGE_TYPES)})")
         if path:
             self.set_image(path)
+
+    def dragEnterEvent(self, event):
+        if dropped_file(event, IMAGE_TYPES):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        self.set_image(dropped_file(event, IMAGE_TYPES))
+        event.acceptProposedAction()
 
     def set_image(self, path):
         self.image_path = path
@@ -143,23 +158,31 @@ class EditorDialog(QDialog):
 
 
 class HistoryDialog(QDialog):
-    def __init__(self, parent, settings, versions, restore):
+    def __init__(self, parent, settings, prompt, versions, restore):
         super().__init__(parent)
-        t = settings.t
+        t = self.t = settings.t
+        self.colors = theme.colors(settings.dark)
+        self.prompt = prompt
         self.versions, self.restore_action = versions, restore
         self.setWindowTitle(t("history"))
         self.resize(780, 520)
         self.list = QListWidget()
-        self.list.setObjectName("sections")
+        self.list.setObjectName("versions")
         self.list.setFixedWidth(210)
         self.list.addItems([local_date(v.saved_at, settings.language) for v in versions])
         self.name = label(name="heading", wrap=True)
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
+        self.compare = QCheckBox(t("compare"))
+        self.compare.setChecked(True)
+        self.compare.toggled.connect(lambda _: self.show_version(self.list.currentRow()))
+        self.legend = label(t("compare_legend"), "muted", wrap=True)
         self.restore_button = button(t("restore"), self.restore, "primary")
 
         right = QVBoxLayout()
         right.addWidget(self.name)
+        right.addWidget(self.compare)
+        right.addWidget(self.legend)
         right.addWidget(self.preview, 1)
         actions = QHBoxLayout()
         actions.addStretch()
@@ -172,23 +195,46 @@ class HistoryDialog(QDialog):
         layout.addWidget(self.list)
         layout.addLayout(right, 1)
 
-        self.negative_title = t("negative")
         self.list.currentRowChanged.connect(self.show_version)
         if versions:
             self.list.setCurrentRow(0)
         else:
             self.list.hide()
             self.preview.hide()
+            self.compare.hide()
+            self.legend.hide()
             self.restore_button.hide()
             self.name.setText(t("history_empty"))
+
+    def as_text(self, content):
+        """Every field of a version, so a change in any of them is visible."""
+        t = self.t
+        fields = ((t("f_title"), content["title"]), (t("f_kind"), t("kind_" + content["kind"])),
+                  (t("f_model"), content.get("model")), (t("f_description"), content["description"]),
+                  (t("f_tags"), ", ".join(content["tags"])), (t("f_image"), content["image_path"]),
+                  (t("f_body"), content["body"]), (t("negative"), content["negative"]),
+                  (t("f_notes"), content.get("notes")))
+        return "\n\n".join(f"{name}\n{value}" for name, value in fields if value)
 
     def show_version(self, row):
         content = self.versions[row].content
         self.name.setText(content["title"])
-        text = content["body"]
-        if content["negative"]:
-            text += f"\n\n{self.negative_title}:\n{content['negative']}"
-        self.preview.setPlainText(text.strip())
+        comparing = self.compare.isChecked()
+        self.legend.setVisible(comparing)
+        old = self.as_text(content)
+        self.preview.clear()
+        cursor = self.preview.textCursor()
+        for mark, text in diff(old, self.as_text(vars(self.prompt))) if comparing else [("=", old)]:
+            style = QTextCharFormat()
+            if mark == "-":
+                style.setBackground(QColor(self.colors["danger_soft"]))
+                style.setForeground(QColor(self.colors["danger"]))
+                style.setFontStrikeOut(True)
+            elif mark == "+":
+                style.setBackground(QColor(self.colors["added_soft"]))
+                style.setForeground(QColor(self.colors["added"]))
+            cursor.insertText(text, style)
+        self.preview.verticalScrollBar().setValue(0)
 
     def restore(self):
         self.restore_action(self.versions[self.list.currentRow()].id)

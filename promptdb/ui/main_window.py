@@ -1,4 +1,4 @@
-﻿"""The main window: sections, prompt list, reading pane."""
+"""The main window: sections, prompt list, reading pane."""
 from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
@@ -8,14 +8,21 @@ from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGrid
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import paths, portability
-from ..store import KINDS, SORTS
-from ..templating import render, variables
+from ..store import KINDS, SORTS, clean_tags, fold
+from ..templating import defaults, render, resolve, variables
 from . import theme
 from .dialogs import ConnectDialog, EditorDialog, HistoryDialog
-from .widgets import (PROMPT_ROLE, NavDelegate, PromptDelegate, PromptText, ask, button, divider, label,
-                      load_image, local_date, swatch, tell)
+from .widgets import (PROMPT_ROLE, NavDelegate, PromptDelegate, PromptText, ask, button, divider, dropped_file, label,
+                      load_image, local_date, menu_button, swatch, tell)
 
 FILTER_ROLE = Qt.ItemDataRole.UserRole
+FORMAT_NAMES = {"md": "Markdown", "txt": "TXT"}
+IMPORT_TYPES = (".json", ".db")
+
+
+def add_formats(menu, export):
+    for fmt in portability.FORMATS:
+        menu.addAction(FORMAT_NAMES.get(fmt, fmt.upper()), lambda f=fmt: export(f))
 
 
 class DetailPane(QScrollArea):
@@ -81,20 +88,21 @@ class DetailPane(QScrollArea):
 
         saved_values = window.blank_cache.get(prompt.id, {})
         names = variables(prompt.body, prompt.negative)
+        preset = defaults(prompt.body, prompt.negative)
         if names:
             var_card = QFrame()
             var_card.setObjectName("card")
             var_box = QVBoxLayout(var_card)
             var_box.setContentsMargins(16, 14, 16, 14)
             var_box.setSpacing(10)
-            var_box.addWidget(label(t("variables").upper(), "heading"))
+            var_box.addWidget(label(t("variables"), "heading"))
             grid = QGridLayout()
             grid.setHorizontalSpacing(14)
             grid.setVerticalSpacing(8)
             grid.setColumnStretch(1, 1)
             for row, name in enumerate(names):
                 edit = self.fields[name] = QLineEdit(saved_values.get(name, ""))
-                edit.setPlaceholderText(f"{{{{{name}}}}}")
+                edit.setPlaceholderText(preset.get(name, f"{{{{{name}}}}}"))
                 edit.textChanged.connect(lambda val, n=name: self._on_blank(n, val))
                 caption = label(name, "muted")
                 caption.setBuddy(edit)
@@ -105,16 +113,16 @@ class DetailPane(QScrollArea):
 
         self.body = self.negative = None
         if prompt.body:
-            box.addWidget(label(t("f_body").upper(), "heading"))
+            box.addWidget(label(t("f_body"), "heading"))
             self.body = PromptText(c)
             self.body.set_mono(prompt.kind == "code")
             box.addWidget(self.body)
         if prompt.negative:
-            box.addWidget(label(t("negative").upper(), "heading"))
+            box.addWidget(label(t("negative"), "heading"))
             self.negative = PromptText(c)
             box.addWidget(self.negative)
         if prompt.notes:
-            box.addWidget(label(t("notes").upper(), "heading"))
+            box.addWidget(label(t("notes"), "heading"))
             notes_box = PromptText(c)
             notes_box.setPlainText(prompt.notes)
             box.addWidget(notes_box)
@@ -146,16 +154,98 @@ class DetailPane(QScrollArea):
         self.refresh()
 
     def values(self):
-        return {name: edit.text() for name, edit in self.fields.items()}
+        typed = {name: edit.text() for name, edit in self.fields.items()}
+        return resolve(typed, self.prompt.body, self.prompt.negative)
 
     def missing(self, text):
-        return [name for name in variables(text) if not self.fields[name].text()]
+        filled = self.values()
+        return [name for name in variables(text) if name not in filled]
 
     def refresh(self):
         if self.body:
             self.body.setPlainText(render(self.prompt.body, self.values()))
         if self.negative:
             self.negative.setPlainText(render(self.prompt.negative, self.values()))
+
+
+class BulkPane(QWidget):
+    """Actions for several selected prompts at once."""
+
+    def __init__(self, window):
+        super().__init__()
+        t = window.settings.t
+        self.t, self.window_ = t, window
+        self.setObjectName("detailBody")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(36, 30, 36, 32)
+        box.setSpacing(16)
+        self.heading = label(name="title", wrap=True)
+        box.addWidget(self.heading)
+        box.addWidget(label(t("bulk_hint"), "muted", wrap=True))
+        box.addWidget(divider())
+
+        self.tags = QLineEdit()
+        self.tags.setPlaceholderText(t("h_tags"))
+        self.tags.returnPressed.connect(self.add_tags)
+        self.kind = QComboBox()
+        for key in KINDS:
+            self.kind.addItem(swatch(theme.KIND_COLORS[key]), t("kind_" + key), key)
+        menu = QMenu()
+        add_formats(menu, window.export_selected)
+        export = menu_button(t("export"), menu)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        rows = (
+            (t("f_tags"), self.tags, (button(t("bulk_add"), self.add_tags), button(t("bulk_remove"), self.remove_tags))),
+            (t("f_kind"), self.kind, (button(t("bulk_apply"), self.apply_kind),)),
+        )
+        for row, (name, field, buttons) in enumerate(rows):
+            caption = label(name, "muted")
+            caption.setBuddy(field)
+            grid.addWidget(caption, row, 0)
+            grid.addWidget(field, row, 1)
+            for column, each in enumerate(buttons, 2):
+                grid.addWidget(each, row, column)
+        box.addLayout(grid)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addWidget(button(t("favorite_add"), lambda: window.change_selected(lambda p: {"favorite": True})))
+        actions.addWidget(button(t("favorite_remove"), lambda: window.change_selected(lambda p: {"favorite": False})))
+        actions.addWidget(export)
+        actions.addStretch()
+        actions.addWidget(button(t("delete"), window.delete_prompt, "danger"))
+        box.addLayout(actions)
+        box.addStretch()
+
+    def show_count(self, count):
+        self.heading.setText(self.t("bulk_title", n=count))
+
+    def typed_tags(self):
+        tags = clean_tags(self.tags.text())
+        if not tags:
+            self.tags.setFocus()
+        return tags
+
+    def add_tags(self):
+        tags = self.typed_tags()
+        if tags:
+            self.window_.change_selected(lambda p: {"tags": p.tags + tags})
+            self.tags.clear()
+
+    def remove_tags(self):
+        gone = {fold(tag) for tag in self.typed_tags()}
+        if gone:
+            self.window_.change_selected(lambda p: {"tags": [x for x in p.tags if fold(x) not in gone]})
+            self.tags.clear()
+
+    def apply_kind(self):
+        kind = self.kind.currentData()
+        self.window_.change_selected(lambda p: {"kind": kind})
 
 
 class MainWindow(QMainWindow):
@@ -168,8 +258,10 @@ class MainWindow(QMainWindow):
             self.section = ("all", None)
         saved_sort = settings.get("sort", "updated")
         self.sort = saved_sort if saved_sort in SORTS else "updated"
-        self.tag, self.query = None, ""
-        self.selected = None
+        self.tags, self.query = [], ""
+        self.selected = None  # the prompt being read
+        self.marked = set()  # ids, when several prompts are selected
+        self.setAcceptDrops(True)
         self.blank_cache = {}
         self.setWindowTitle("PROMPT DB")
         self.setMinimumSize(980, 600)
@@ -224,7 +316,7 @@ class MainWindow(QMainWindow):
         brand_box.setContentsMargins(8, 0, 0, 8)
         brand_box.setSpacing(1)
         brand_box.addWidget(label("PROMPT DB", "wordmark"))
-        brand_box.addWidget(label("Local AI Archive", "wordmarkSub"))
+        brand_box.addWidget(label(t("tagline"), "wordmarkSub"))
         box.addWidget(brand)
 
         self.sections = QListWidget()
@@ -236,7 +328,7 @@ class MainWindow(QMainWindow):
         self.sections.setFixedHeight(312)
         box.addWidget(self.sections)
 
-        self.tags_title = label(t("tags").upper(), "heading")
+        self.tags_title = label(t("tags"), "heading")
         self.tags_title.setContentsMargins(10, 10, 0, 2)
         box.addWidget(self.tags_title)
         self.tag_list = QListWidget()
@@ -244,22 +336,21 @@ class MainWindow(QMainWindow):
         self.tag_list.setMouseTracking(True)
         self.tag_list.setItemDelegate(NavDelegate(self.tag_list, self.settings))
         self.tag_list.setAccessibleName(t("tags"))
-        self.tag_list.itemClicked.connect(self.choose_tag)
-        self.tag_list.itemActivated.connect(self.choose_tag)
+        self.tag_list.setSelectionMode(QListWidget.SelectionMode.MultiSelection)
+        self.tag_list.setToolTip(t("tags_tip"))
+        self.tag_list.itemSelectionChanged.connect(self.choose_tags)
         box.addWidget(self.tag_list, 2)
 
         box.addWidget(divider())
         box.addWidget(button(t("connect"), lambda: ConnectDialog(self, self.settings).exec(), "sidebarBtn"))
-        archive = button(t("more"), lambda: None, "sidebarBtn")
-        menu = QMenu(archive)
+        menu = QMenu()
         menu.addAction(t("import"), self.import_file)
         export = menu.addMenu(t("export"))
-        for fmt in portability.FORMATS:
-            export.addAction({"md": "Markdown", "txt": "TXT"}.get(fmt, fmt.upper()), lambda f=fmt: self.export_file(f))
+        add_formats(export, self.export_file)
         menu.addSeparator()
         menu.addAction(t("backup_now"), self.backup_now)
         menu.addAction(t("backups"), self.open_backups)
-        archive.setMenu(menu)
+        archive = menu_button(t("more"), menu, "sidebarBtn")
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(archive, 1)
@@ -312,7 +403,8 @@ class MainWindow(QMainWindow):
         self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setItemDelegate(PromptDelegate(self.list, self.settings))
-        self.list.currentItemChanged.connect(self.on_select)
+        self.list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.list.itemSelectionChanged.connect(self.on_select)
         self.list.itemActivated.connect(lambda _: self.edit_prompt())
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.open_list_menu)
@@ -371,26 +463,26 @@ class MainWindow(QMainWindow):
         self.sections.blockSignals(False)
 
         tags = self.store.tag_counts()
-        if self.tag not in tags:
-            self.tag = None
+        self.tags = [tag for tag in self.tags if tag in tags]
+        self.tag_list.blockSignals(True)
         self.tag_list.clear()
         for tag, count in tags.items():
             item = QListWidgetItem(f"#{tag}")
             item.setData(FILTER_ROLE, tag)
             item.setData(NavDelegate.COUNT_ROLE, count)
             self.tag_list.addItem(item)
-            if tag == self.tag:
-                self.tag_list.setCurrentItem(item)
+            item.setSelected(tag in self.tags)
+        self.tag_list.blockSignals(False)
         self.tags_title.setVisible(bool(tags))
         self.tag_list.setVisible(bool(tags))
 
     def reload_list(self):
         group, value = self.section
-        prompts = self.store.list(self.query, value if group == "kind" else None, self.tag,
+        prompts = self.store.list(self.query, value if group == "kind" else None, self.tags,
                                   group == "favorite", self.sort)
         self.list.blockSignals(True)
         self.list.clear()
-        current = None
+        current, marked = None, []
         for prompt in prompts:
             item = QListWidgetItem()
             item.setData(PROMPT_ROLE, prompt)
@@ -398,33 +490,50 @@ class MainWindow(QMainWindow):
             self.list.addItem(item)
             if prompt.id == self.selected:
                 current = item
+            if prompt.id in self.marked:
+                marked.append(item)
         current = current or self.list.item(0)
         self.list.setCurrentItem(current)
+        if len(marked) > 1:
+            self.list.clearSelection()
+            for item in marked:
+                item.setSelected(True)
         self.list.blockSignals(False)
         if current:
             self.list.scrollToItem(current)
         self.count.setText(self.settings.t("count", n=len(prompts)))
-        filtered = bool(self.query.strip() or self.tag or group != "all")
+        filtered = bool(self.query.strip() or self.tags or group != "all")
         self.empty_list.setText(self.settings.t("empty_search" if filtered else "empty_archive"))
         self.clear_filters_btn.setVisible(filtered)
         self.list_stack.setCurrentIndex(0 if prompts else 1)
-        self.on_select(current)
+        self.on_select()
 
-    def on_select(self, item, _previous=None):
-        prompt = item.data(PROMPT_ROLE) if item else None
-        if prompt:
-            self.selected = prompt.id
-        if isinstance(self.detail, DetailPane) and self.detail.prompt == prompt:
-            return  # keep what the user typed into the blanks
+    def selected_prompts(self):
+        return [item.data(PROMPT_ROLE) for item in self.list.selectedItems()]
+
+    def on_select(self):
+        prompts = self.selected_prompts()
+        self.marked = {p.id for p in prompts} if len(prompts) > 1 else set()
+        if self.marked:
+            if not isinstance(self.detail, BulkPane):
+                self.show_detail(BulkPane(self))
+            self.detail.show_count(len(prompts))
+        elif prompts:
+            self.selected = prompts[0].id
+            # Rebuilding an unchanged prompt would lose the scroll position.
+            if self.prompt != prompts[0]:
+                self.show_detail(DetailPane(self, prompts[0]))
+        else:
+            empty = label(self.settings.t("empty_detail"), "empty")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.show_detail(empty)
+
+    def show_detail(self, widget):
         if self.detail:
             self.detail.hide()
             self.detail.deleteLater()
-        if prompt:
-            self.detail = DetailPane(self, prompt)
-        else:
-            self.detail = label(self.settings.t("empty_detail"), "empty")
-            self.detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.detail_holder.layout().addWidget(self.detail)
+        self.detail = widget
+        self.detail_holder.layout().addWidget(widget)
 
     @property
     def prompt(self):
@@ -448,18 +557,15 @@ class MainWindow(QMainWindow):
             self.reload_list()
 
     def clear_filters(self):
-        self.section, self.tag, self.query = ("all", None), None, ""
+        self.section, self.tags, self.query = ("all", None), [], ""
         self.settings.set("section", ["all", None])
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
         self.reload()
 
-    def choose_tag(self, item):
-        tag = item.data(FILTER_ROLE)
-        self.tag = None if tag == self.tag else tag  # a second click clears it
-        if self.tag is None:
-            self.tag_list.setCurrentItem(None)
+    def choose_tags(self):
+        self.tags = [item.data(FILTER_ROLE) for item in self.tag_list.selectedItems()]
         self.reload_list()
 
     def on_search(self, text):
@@ -483,10 +589,17 @@ class MainWindow(QMainWindow):
         item = self.list.itemAt(pos)
         if not item:
             return
-        self.list.setCurrentItem(item)
-        prompt = item.data(PROMPT_ROLE)
         t = self.settings.t
         menu = QMenu(self)
+        if self.marked and item.isSelected():
+            menu.addAction(t("favorite_add"), lambda: self.change_selected(lambda p: {"favorite": True}))
+            add_formats(menu.addMenu(t("export")), self.export_selected)
+            menu.addSeparator()
+            menu.addAction(t("delete"), self.delete_prompt)
+            menu.exec(self.list.viewport().mapToGlobal(pos))
+            return
+        self.list.setCurrentItem(item)
+        prompt = item.data(PROMPT_ROLE)
         if prompt.body:
             menu.addAction(t("copy"), self.copy_prompt)
         if prompt.negative:
@@ -514,11 +627,11 @@ class MainWindow(QMainWindow):
 
     def show_prompt(self, prompt):
         """Select a prompt, leaving filters that would hide it."""
-        self.selected = prompt.id
+        self.selected, self.marked = prompt.id, set()
         group, value = self.section
-        visible = self.store.list(self.query, value if group == "kind" else None, self.tag, group == "favorite")
+        visible = self.store.list(self.query, value if group == "kind" else None, self.tags, group == "favorite")
         if all(p.id != prompt.id for p in visible):
-            self.section, self.tag, self.query = ("all", None), None, ""
+            self.section, self.tags, self.query = ("all", None), [], ""
             self.search.blockSignals(True)
             self.search.clear()
             self.search.blockSignals(False)
@@ -549,11 +662,34 @@ class MainWindow(QMainWindow):
         self.show_prompt(self.store.create(data))
 
     def delete_prompt(self):
-        prompt, t = self.prompt, self.settings.t
-        if prompt and ask(self, t("delete_ask", title=prompt.title), t("delete"), t("cancel")):
-            self.store.delete(prompt.id)
-            self.reload()
-            self.say(t("deleted"))
+        prompts, t = self.selected_prompts(), self.settings.t
+        if not prompts:
+            return
+        several = len(prompts) > 1
+        question = t("bulk_delete_ask", n=len(prompts)) if several else t("delete_ask", title=prompts[0].title)
+        if not ask(self, question, t("delete"), t("cancel")):
+            return
+        if several:
+            self.store.backup(paths.backup_dir())  # if this fails, nothing is deleted
+        gone = {p.id for p in prompts}
+        # Continue with the nearest prompt that is left, not at the top of the list.
+        shown = [self.list.item(i).data(PROMPT_ROLE).id for i in range(self.list.count())]
+        last = max(i for i, each in enumerate(shown) if each in gone)
+        left = [i for i in shown[last + 1:] + shown[:last][::-1] if i not in gone]
+        self.store.delete(*gone)
+        self.selected, self.marked = (left[0] if left else None), set()
+        self.reload()
+        self.say(t("bulk_deleted", n=len(prompts)) if several else t("deleted"))
+
+    def change_selected(self, change):
+        """Apply change(prompt) -> data to every selected prompt."""
+        prompts = self.selected_prompts()
+        self.store.update_many({p.id: change(p) for p in prompts})
+        self.reload()
+        self.say(self.settings.t("bulk_changed", n=len(prompts)))
+
+    def export_selected(self, fmt):
+        self.export_file(fmt, self.selected_prompts())
 
     def toggle_favorite(self):
         self.store.set_favorite(self.prompt.id, not self.prompt.favorite)
@@ -563,7 +699,7 @@ class MainWindow(QMainWindow):
         def restore(version_id):
             self.show_prompt(self.store.restore(version_id))
             self.say(self.settings.t("restored"))
-        HistoryDialog(self, self.settings, self.store.versions(self.prompt.id), restore).exec()
+        HistoryDialog(self, self.settings, self.prompt, self.store.versions(self.prompt.id), restore).exec()
 
     def copy_prompt(self):
         if self.prompt and self.prompt.body:
@@ -600,17 +736,39 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError):
             tell(self, t("import_failed"))
             return
+        fresh = portability.new_items(self.store, items)
+        if not fresh:
+            self.say(t("imported_none"))
+            return
+        lines = [t("import_new", n=len(fresh))]
+        if len(items) > len(fresh):
+            lines.append(t("import_known", n=len(items) - len(fresh)))
+        twins = portability.same_titles(self.store, fresh)
+        if twins:
+            lines.append(t("import_twins", n=twins))
+        if not ask(self, "\n".join(lines), t("import"), t("cancel"), default=True):
+            return
         self.store.backup(paths.backup_dir())
-        added = portability.import_prompts(self.store, items)
+        added = portability.import_prompts(self.store, fresh)
         self.reload()
-        self.say(t("imported", n=added) if added else t("imported_none"))
+        self.say(t("imported", n=added))
 
-    def export_file(self, fmt):
+    def dragEnterEvent(self, event):
+        if dropped_file(event, IMPORT_TYPES):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        path = dropped_file(event, IMPORT_TYPES)
+        event.acceptProposedAction()
+        # Wait until the drag is over: Explorer hangs while a question is open.
+        QTimer.singleShot(0, lambda: self.import_from(path))
+
+    def export_file(self, fmt, prompts=None):
         t = self.settings.t
         path, _ = QFileDialog.getSaveFileName(self, t("export"), f"prompt-db.{fmt}", f"{fmt.upper()} (*.{fmt})")
         if not path:
             return
-        prompts = self.store.list(sort="title")
+        prompts = prompts or self.store.list(sort="title")
         try:
             # Excel needs the BOM to read Turkish letters in a CSV.
             Path(path).write_text(portability.export(prompts, fmt), newline="\n",

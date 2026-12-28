@@ -155,15 +155,18 @@ class Store:
         return Prompt(**data)
 
     def list(self, query="", kind=None, tag=None, favorite=False, sort="updated") -> list:
-        """Every word of the query must appear somewhere; title matches come first."""
+        """Every word of the query must appear somewhere; title matches come first.
+
+        tag is one tag or several; with several, a prompt needs all of them.
+        """
         prompts = [self._prompt(r) for r in self.db.execute("SELECT * FROM prompts")]
         if kind:
             prompts = [p for p in prompts if p.kind == kind]
         if favorite:
             prompts = [p for p in prompts if p.favorite]
         if tag:
-            wanted = fold(tag)
-            prompts = [p for p in prompts if any(fold(t) == wanted for t in p.tags)]
+            wanted = {fold(name) for name in ([tag] if isinstance(tag, str) else tag)}
+            prompts = [p for p in prompts if wanted <= {fold(t) for t in p.tags}]
         if sort == "title":
             prompts.sort(key=lambda p: (fold(p.title), p.id))
         elif sort == "used":
@@ -230,22 +233,30 @@ class Store:
         return {k: getattr(prompt, k) for k in CONTENT_FIELDS}
 
     def update(self, prompt_id, data: dict) -> Prompt:
+        self.update_many({prompt_id: data})
+        return self.get(prompt_id)
+
+    def update_many(self, changes: dict):
+        """Apply {id: data} to all of the prompts or to none of them."""
+        with self.db:
+            for prompt_id, data in changes.items():
+                self._update(prompt_id, data)
+
+    def _update(self, prompt_id, data):
         current = self.get(prompt_id)
         if current is None:
             raise KeyError(prompt_id)
         before = self._content(current)
         after = clean({**before, **data})
         if after != before:
-            stamp = now()
-            with self.db:
-                self.db.execute("INSERT INTO versions (prompt_id, content, saved_at) VALUES (?,?,?)",
-                                (prompt_id, json.dumps(before, ensure_ascii=False), current.updated_at))
-                columns = ", ".join(f"{k} = ?" for k in CONTENT_FIELDS)
-                self.db.execute(f"UPDATE prompts SET {columns}, updated_at = ? WHERE id = ?",
-                                (*self._values(after), stamp, prompt_id))
+            self.db.execute("INSERT INTO versions (prompt_id, content, saved_at) VALUES (?,?,?)",
+                            (prompt_id, json.dumps(before, ensure_ascii=False), current.updated_at))
+            columns = ", ".join(f"{k} = ?" for k in CONTENT_FIELDS)
+            self.db.execute(f"UPDATE prompts SET {columns}, updated_at = ? WHERE id = ?",
+                            (*self._values(after), now(), prompt_id))
         if "favorite" in data:
-            self.set_favorite(prompt_id, data["favorite"])
-        return self.get(prompt_id)
+            self.db.execute("UPDATE prompts SET favorite = ? WHERE id = ?",
+                            (int(bool(data["favorite"])), prompt_id))
 
     def set_favorite(self, prompt_id, favorite: bool):
         with self.db:
@@ -259,9 +270,9 @@ class Store:
                 (now(), prompt_id),
             )
 
-    def delete(self, prompt_id):
+    def delete(self, *prompt_ids):
         with self.db:
-            self.db.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
+            self.db.executemany("DELETE FROM prompts WHERE id = ?", [(i,) for i in prompt_ids])
 
     # --- history ---
 

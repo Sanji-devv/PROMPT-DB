@@ -5,13 +5,14 @@ import sys
 
 from . import paths
 from .store import KINDS, Store, fold
-from .templating import render, variables
+from .templating import defaults, render, resolve, variables
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "The user's personal prompt archive, read-only. When the user refers to one of their saved prompts, "
     "find it with search_prompts, then load the full text with get_prompt. If the result lists "
-    "missing_variables, ask the user for the values or take them from the conversation."
+    "missing_variables, ask the user for the values or take them from the conversation. defaults_used "
+    "shows blanks that were filled with the prompt's own default; pass variables to change them."
 )
 TOOLS = [
     {
@@ -24,6 +25,8 @@ TOOLS = [
                 "query": {"type": "string", "description": "Words that must all appear."},
                 "kind": {"type": "string", "enum": list(KINDS)},
                 "tag": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"},
+                         "description": "Only prompts that have all of these tags."},
                 "favorite": {"type": "boolean", "description": "Only favorites."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
                 "offset": {"type": "integer", "minimum": 0, "default": 0},
@@ -75,7 +78,12 @@ def search_prompts(store, args):
     kind = _string(args, "kind")
     if kind and kind not in KINDS:
         raise ToolError(f"Unknown kind. Use one of: {', '.join(KINDS)}")
-    found = store.list(_string(args, "query"), kind or None, _string(args, "tag") or None,
+    tags = args.get("tags") or []
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        raise ToolError("tags must be a list of strings")
+    if _string(args, "tag"):
+        tags = [*tags, args["tag"]]
+    found = store.list(_string(args, "query"), kind or None, tags,
                        args.get("favorite") is True)
     limit, offset = _integer(args, "limit", 20, 1, 100), _integer(args, "offset", 0, 0, 10**9)
     return {
@@ -105,18 +113,23 @@ def get_prompt(store, args):
     values = args.get("variables") or {}
     if not isinstance(values, dict):
         raise ToolError("variables must be an object")
+    texts = prompt.body, prompt.negative
+    filled = resolve(values, *texts)
     result = {
         "id": prompt.id, "title": prompt.title, "kind": prompt.kind, "tags": prompt.tags,
-        "description": prompt.description, "prompt": render(prompt.body, values),
-        "missing_variables": [v for v in variables(prompt.body, prompt.negative) if not values.get(v)],
+        "description": prompt.description, "prompt": render(prompt.body, filled),
+        "missing_variables": [v for v in variables(*texts) if v not in filled],
         "updated_at": prompt.updated_at,
     }
+    used = {k: v for k, v in defaults(*texts).items() if values.get(k) in (None, "")}
+    if used:
+        result["defaults_used"] = used
     if prompt.model:
         result["model"] = prompt.model
     if prompt.notes:
         result["notes"] = prompt.notes
     if prompt.negative:
-        result["negative_prompt"] = render(prompt.negative, values)
+        result["negative_prompt"] = render(prompt.negative, filled)
     if prompt.image_path:
         result["image_path"] = prompt.image_path
     return result

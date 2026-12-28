@@ -8,7 +8,7 @@ import sqlite3
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .store import KINDS, Store, clean
+from .store import KINDS, Store, clean, fold
 
 FORMATS = ("json", "md", "html", "csv", "xml", "yaml", "txt")
 EXPORT_FIELDS = ("title", "kind", "model", "description", "notes", "tags", "body", "negative",
@@ -63,16 +63,26 @@ def _identity(item):
     return item["title"], item["body"], item["negative"]
 
 
-def import_prompts(store: Store, items) -> int:
-    """Add the prompts that are not in the store yet. Returns how many were added."""
+def new_items(store: Store, items) -> list:
+    """The items that are not in the store yet, without repeats."""
     seen = {(p.title, p.body, p.negative) for p in store.list()}
     fresh = []
     for item in items:
         if _identity(item) not in seen:
             seen.add(_identity(item))
             fresh.append(item)
-    store.create_many(fresh)
-    return len(fresh)
+    return fresh
+
+
+def same_titles(store: Store, items) -> int:
+    """How many items share a title with a stored prompt."""
+    titles = {fold(p.title) for p in store.list()}
+    return sum(fold(item["title"]) in titles for item in items)
+
+
+def import_prompts(store: Store, items) -> int:
+    """Add the prompts that are not in the store yet. Returns how many were added."""
+    return len(store.create_many(new_items(store, items)))
 
 
 def migrate_legacy(store: Store, path) -> int:
@@ -115,13 +125,16 @@ def _markdown(prompts):
     parts = ["# PROMPT DB\n"]
     for p in prompts:
         parts.append(f"## {p.title}\n")
-        parts.append(f"- kind: {p.kind}" + (f"\n- tags: {', '.join(p.tags)}" if p.tags else "") + "\n")
+        parts.append(f"- kind: {p.kind}" + (f"\n- model: {p.model}" if p.model else "")
+                     + (f"\n- tags: {', '.join(p.tags)}" if p.tags else "") + "\n")
         if p.description:
             parts.append(p.description + "\n")
         if p.body:
             parts.append(_fence(p.body))
         if p.negative:
             parts.append("Negative:\n\n" + _fence(p.negative))
+        if p.notes:
+            parts.append("Notes:\n\n" + _fence(p.notes))
     return "\n".join(parts)
 
 
@@ -130,10 +143,11 @@ def _html(prompts):
     rows = []
     for p in prompts:
         tags = " ".join(f"#{e(t)}" for t in p.tags)
-        rows.append(f"<article><h2>{e(p.title)}</h2><p class=meta>{e(p.kind)} {tags}</p>"
+        rows.append(f"<article><h2>{e(p.title)}</h2><p class=meta>{e(p.kind)} {e(p.model)} {tags}</p>"
                     + (f"<p>{e(p.description)}</p>" if p.description else "")
                     + (f"<pre>{e(p.body)}</pre>" if p.body else "")
                     + (f"<h3>Negative</h3><pre>{e(p.negative)}</pre>" if p.negative else "")
+                    + (f"<h3>Notes</h3><pre>{e(p.notes)}</pre>" if p.notes else "")
                     + "</article>")
     return ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>PROMPT DB</title><style>"
             "body{font:16px/1.5 'Segoe UI',sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b2a3a}"
@@ -156,7 +170,7 @@ def _xml(prompts):
     for p in prompts:
         node = ET.SubElement(root, "prompt")
         for key, value in _flat(p).items():
-            ET.SubElement(node, key).text = illegal.sub("", value)
+            ET.SubElement(node, key).text = illegal.sub("", str(value))
     ET.indent(root)
     return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
@@ -176,5 +190,7 @@ def _text(prompts):
         block = f"=== {p.title} ===\n{p.body}\n"
         if p.negative:
             block += f"\nNegative: {p.negative}\n"
+        if p.notes:
+            block += f"\nNotes: {p.notes}\n"
         blocks.append(block)
     return "\n".join(blocks)
