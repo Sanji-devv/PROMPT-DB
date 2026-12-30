@@ -1,40 +1,42 @@
-"""Editor, history and connection windows."""
+"""Editor, history, backup and connection windows."""
+import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QKeySequence, QShortcut, QTextCharFormat
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
                              QLineEdit, QListWidget, QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import connect
 from ..compare import diff
-from ..store import KINDS, NEGATIVE_KINDS
+from ..covers import IMAGE_TYPES
+from ..store import KINDS, NEGATIVE_KINDS, Store, list_backups
 from . import theme
-from .widgets import PromptText, SlotHighlighter, ask, button, dropped_file, label, local_date, swatch
-
-IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+from .widgets import PromptText, SlotHighlighter, ask, button, collection_box, dropped_file, label, local_date, divider, kind_icon
 
 
 class EditorDialog(QDialog):
     """Create or edit a prompt. Calls save(data) and closes when that succeeds."""
 
-    def __init__(self, parent, settings, save, prompt=None, kind="chat"):
+    def __init__(self, parent, settings, save, prompt=None, kind="chat", collections=(), collection=""):
         super().__init__(parent)
         t = self.t = settings.t
         self.save_action = save
         self.setWindowTitle(t("edit_title") if prompt else t("new_title"))
-        self.resize(760, 680)
+        self.resize(920, 700)
 
         self.title = QLineEdit(prompt.title if prompt else "")
+        self.title.setObjectName("titleField")
         self.kind = QComboBox()
         for key in KINDS:
-            self.kind.addItem(swatch(theme.KIND_COLORS[key]), t("kind_" + key), key)
+            self.kind.addItem(kind_icon(key, settings.dark), t("kind_" + key), key)
         self.kind.setCurrentIndex(KINDS.index(prompt.kind if prompt else kind))
         self.description = QLineEdit(prompt.description if prompt else "")
         self.description.setPlaceholderText(t("h_description"))
         self.body = self._text(prompt.body if prompt else "")
         self.body.setPlaceholderText(t("h_body"))
-        self.negative_label = label(t("negative"))
+        self.negative_label = label(t("negative"), "muted")
         self.negative = self._text(prompt.negative if prompt else "")
         self.negative.setMaximumHeight(110)
         self.highlighters = [SlotHighlighter(e.document(), theme.colors(settings.dark))
@@ -46,35 +48,55 @@ class EditorDialog(QDialog):
         self.notes = self._text(prompt.notes if prompt else "")
         self.notes.setPlaceholderText(t("h_notes"))
         self.notes.setMaximumHeight(84)
+        self.collection = collection_box(collections, prompt.collection if prompt else collection,
+                                         t("h_collection"))
         self.image_path = prompt.image_path if prompt else ""
         self.image_name = label(name="muted")
-        self.remove_image = button(t("remove_image"), lambda: self.set_image(""))
+        self.remove_image = button(t("remove_image"), lambda: self.set_image(""), "ghost")
         self.problem = label(name="problem")
 
+        def stack(box, name, widget, stretch=0):
+            """A caption with its field underneath."""
+            caption = name if isinstance(name, QWidget) else label(name, "muted")
+            caption.setBuddy(widget)
+            pair = QVBoxLayout()
+            pair.setSpacing(4)
+            pair.addWidget(caption)
+            pair.addWidget(widget, 1)
+            box.addLayout(pair, stretch)
+
+        # What you write on the left, how it is filed on the right.
+        text = QVBoxLayout()
+        text.setSpacing(12)
+        stack(text, t("f_title"), self.title)
+        stack(text, t("f_description"), self.description)
+        stack(text, t("f_body"), self.body, 1)
+        stack(text, self.negative_label, self.negative)
+        stack(text, t("f_notes"), self.notes)
+
+        side = QWidget()
+        side.setFixedWidth(260)
+        about = QVBoxLayout(side)
+        about.setContentsMargins(0, 0, 0, 0)
+        about.setSpacing(12)
+        stack(about, t("f_kind"), self.kind)
+        stack(about, t("f_model"), self.model)
+        stack(about, t("f_collection"), self.collection)
+        stack(about, t("f_tags"), self.tags)
+        about.addWidget(label(t("f_image"), "muted"))
         images = QHBoxLayout()
-        images.setSpacing(10)
+        images.setSpacing(4)
         images.addWidget(button(t("choose_image"), self.choose_image))
         images.addWidget(self.remove_image)
-        images.addWidget(self.image_name, 1)
+        images.addStretch()
+        about.addLayout(images)
+        about.addWidget(self.image_name)
+        about.addStretch()
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(12)
-        grid.setColumnStretch(1, 1)
-        rows = [(label(t("f_title")), self.title), (label(t("f_kind")), self.kind),
-                (label(t("f_model")), self.model),
-                (label(t("f_description")), self.description), (label(t("f_body")), self.body),
-                (self.negative_label, self.negative), (label(t("f_notes")), self.notes),
-                (label(t("f_tags")), self.tags), (label(t("f_image")), images)]
-        for row, (name, widget) in enumerate(rows):
-            top = Qt.AlignmentFlag.AlignTop if isinstance(widget, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter
-            grid.addWidget(name, row, 0, top)
-            if isinstance(widget, QHBoxLayout):
-                grid.addLayout(widget, row, 1)
-            else:
-                name.setBuddy(widget)
-                grid.addWidget(widget, row, 1)
-        grid.setRowStretch(4, 1)
+        columns = QHBoxLayout()
+        columns.setSpacing(24)
+        columns.addLayout(text, 1)
+        columns.addWidget(side)
 
         actions = QHBoxLayout()
         actions.addWidget(self.problem, 1)
@@ -83,9 +105,10 @@ class EditorDialog(QDialog):
         actions.addWidget(self.save_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 20)
-        layout.setSpacing(18)
-        layout.addLayout(grid, 1)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(16)
+        layout.addLayout(columns, 1)
+        layout.addWidget(divider())
         layout.addLayout(actions)
 
         # The text fields would swallow a dropped file and insert its path.
@@ -128,7 +151,9 @@ class EditorDialog(QDialog):
 
     def set_image(self, path):
         self.image_path = path
-        self.image_name.setText(Path(path).name if path else self.t("no_image"))
+        name = Path(path).name if path else self.t("no_image")
+        self.image_name.setText(self.image_name.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, 240))
+        self.image_name.setToolTip(path)
         self.remove_image.setVisible(bool(path))
 
     def data(self):
@@ -136,7 +161,7 @@ class EditorDialog(QDialog):
                 "model": self.model.text().strip(),
                 "description": self.description.text().strip(), "body": self.body.toPlainText(),
                 "negative": self.negative.toPlainText(), "notes": self.notes.toPlainText(),
-                "tags": self.tags.text(), "image_path": self.image_path}
+                "collection": self.collection.currentText().strip(), "tags": self.tags.text(), "image_path": self.image_path}
 
     def submit(self):
         data = self.data()
@@ -157,6 +182,22 @@ class EditorDialog(QDialog):
             super().reject()
 
 
+def show_diff(editor, pieces, colors):
+    editor.clear()
+    cursor = editor.textCursor()
+    for mark, text in pieces:
+        style = QTextCharFormat()
+        if mark == "-":
+            style.setBackground(QColor(colors["danger_soft"]))
+            style.setForeground(QColor(colors["danger"]))
+            style.setFontStrikeOut(True)
+        elif mark == "+":
+            style.setBackground(QColor(colors["added_soft"]))
+            style.setForeground(QColor(colors["added"]))
+        cursor.insertText(text, style)
+    editor.verticalScrollBar().setValue(0)
+
+
 class HistoryDialog(QDialog):
     def __init__(self, parent, settings, prompt, versions, restore):
         super().__init__(parent)
@@ -170,7 +211,7 @@ class HistoryDialog(QDialog):
         self.list.setObjectName("versions")
         self.list.setFixedWidth(210)
         self.list.addItems([local_date(v.saved_at, settings.language) for v in versions])
-        self.name = label(name="heading", wrap=True)
+        self.name = label(name="subtitle", wrap=True)
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
         self.compare = QCheckBox(t("compare"))
@@ -180,6 +221,7 @@ class HistoryDialog(QDialog):
         self.restore_button = button(t("restore"), self.restore, "primary")
 
         right = QVBoxLayout()
+        right.setSpacing(12)
         right.addWidget(self.name)
         right.addWidget(self.compare)
         right.addWidget(self.legend)
@@ -190,7 +232,7 @@ class HistoryDialog(QDialog):
         actions.addWidget(self.restore_button)
         right.addLayout(actions)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(16, 20, 24, 16)
         layout.setSpacing(16)
         layout.addWidget(self.list)
         layout.addLayout(right, 1)
@@ -211,6 +253,7 @@ class HistoryDialog(QDialog):
         t = self.t
         fields = ((t("f_title"), content["title"]), (t("f_kind"), t("kind_" + content["kind"])),
                   (t("f_model"), content.get("model")), (t("f_description"), content["description"]),
+                  (t("f_collection"), content.get("collection")),
                   (t("f_tags"), ", ".join(content["tags"])), (t("f_image"), content["image_path"]),
                   (t("f_body"), content["body"]), (t("negative"), content["negative"]),
                   (t("f_notes"), content.get("notes")))
@@ -222,23 +265,163 @@ class HistoryDialog(QDialog):
         comparing = self.compare.isChecked()
         self.legend.setVisible(comparing)
         old = self.as_text(content)
-        self.preview.clear()
-        cursor = self.preview.textCursor()
-        for mark, text in diff(old, self.as_text(vars(self.prompt))) if comparing else [("=", old)]:
-            style = QTextCharFormat()
-            if mark == "-":
-                style.setBackground(QColor(self.colors["danger_soft"]))
-                style.setForeground(QColor(self.colors["danger"]))
-                style.setFontStrikeOut(True)
-            elif mark == "+":
-                style.setBackground(QColor(self.colors["added_soft"]))
-                style.setForeground(QColor(self.colors["added"]))
-            cursor.insertText(text, style)
-        self.preview.verticalScrollBar().setValue(0)
+        pieces = diff(old, self.as_text(vars(self.prompt))) if comparing else [("=", old)]
+        show_diff(self.preview, pieces, self.colors)
 
     def restore(self):
         self.restore_action(self.versions[self.list.currentRow()].id)
         self.accept()
+
+
+class BackupDialog(QDialog):
+    """Shows what is inside each backup and goes back to one."""
+
+    def __init__(self, parent, settings, folder, restore):
+        super().__init__(parent)
+        t = self.t = settings.t
+        self.restore_action, self.files = restore, list_backups(folder)
+        self.setWindowTitle(t("backup_restore"))
+        self.resize(720, 480)
+        self.list = QListWidget()
+        self.list.setObjectName("versions")
+        self.list.setFixedWidth(210)
+        self.list.addItems([local_date(self._moment(file), settings.language) for file in self.files])
+        self.summary = label(name="subtitle", wrap=True)
+        self.titles = QPlainTextEdit()
+        self.titles.setReadOnly(True)
+        self.restore_button = button(t("backup_use"), self.restore, "primary")
+
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        right.addWidget(self.summary)
+        right.addWidget(self.titles, 1)
+        right.addWidget(label(t("backup_hint"), "muted", wrap=True))
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(button(t("close"), self.reject))
+        actions.addWidget(self.restore_button)
+        right.addLayout(actions)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 20, 24, 16)
+        layout.setSpacing(16)
+        layout.addWidget(self.list)
+        layout.addLayout(right, 1)
+
+        self.list.currentRowChanged.connect(self.show_backup)
+        if self.files:
+            self.list.setCurrentRow(0)
+        else:
+            self.list.hide()
+            self.titles.hide()
+            self.restore_button.hide()
+            self.summary.setText(t("backup_none"))
+
+    @staticmethod
+    def _moment(file):
+        try:
+            return datetime.strptime(file.stem, "prompts-%Y%m%d-%H%M%S-%f").astimezone().isoformat()
+        except ValueError:
+            return file.stem
+
+    def show_backup(self, row):
+        try:
+            with Store(self.files[row], readonly=True) as source:
+                source.check()
+                prompts = source.list(sort="title")
+        except sqlite3.Error:
+            self.summary.setText(self.t("backup_broken"))
+            self.titles.clear()
+            self.restore_button.setEnabled(False)
+            return
+        self.summary.setText(self.t("count", n=len(prompts)))
+        self.titles.setPlainText("\n".join(p.title for p in prompts))
+        self.restore_button.setEnabled(True)
+
+    def restore(self):
+        if ask(self, self.t("backup_ask"), self.t("backup_use"), self.t("cancel")):
+            self.restore_action(self.files[self.list.currentRow()])
+            self.accept()
+
+
+class SimilarDialog(QDialog):
+    """Groups of similar prompts. The user picks which one of a group stays."""
+
+    def __init__(self, parent, settings, find, merge):
+        super().__init__(parent)
+        t = self.t = settings.t
+        self.colors = theme.colors(settings.dark)
+        self.find, self.merge_action, self.found = find, merge, []
+        self.setWindowTitle(t("similar"))
+        self.resize(860, 560)
+        self.groups = QListWidget()
+        self.groups.setObjectName("versions")
+        self.groups.setFixedWidth(230)
+        self.members = QListWidget()
+        self.members.setObjectName("versions")
+        self.members.setFixedHeight(130)
+        self.summary = label(name="subtitle", wrap=True)
+        self.legend = label(t("similar_legend"), "muted", wrap=True)
+        self.preview = QPlainTextEdit()
+        self.preview.setReadOnly(True)
+        self.merge_button = button(t("similar_merge"), self.merge, "primary")
+
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        right.addWidget(self.summary)
+        right.addWidget(self.members)
+        right.addWidget(self.legend)
+        right.addWidget(self.preview, 1)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(button(t("close"), self.reject))
+        actions.addWidget(self.merge_button)
+        right.addLayout(actions)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 20, 24, 16)
+        layout.setSpacing(16)
+        layout.addWidget(self.groups)
+        layout.addLayout(right, 1)
+        self.groups.currentRowChanged.connect(self.show_group)
+        self.members.currentRowChanged.connect(self.show_member)
+        self.reload()
+
+    def reload(self):
+        self.groups.blockSignals(True)
+        self.groups.clear()
+        self.found = self.find()
+        self.groups.addItems([f"{group[0].title} ({len(group)})" for group in self.found])
+        self.groups.blockSignals(False)
+        for widget in (self.groups, self.members, self.legend, self.preview, self.merge_button):
+            widget.setVisible(bool(self.found))
+        self.summary.setText(self.t("similar_pick" if self.found else "similar_none"))
+        if self.found:
+            self.groups.setCurrentRow(0)
+            self.show_group(0)
+
+    def show_group(self, row):
+        if row < 0:
+            return
+        self.members.blockSignals(True)
+        self.members.clear()
+        self.members.addItems([f"{p.title}  ·  {self.t('kind_' + p.kind)}" for p in self.found[row]])
+        self.members.setCurrentRow(0)
+        self.members.blockSignals(False)
+        self.show_member(0)
+
+    def show_member(self, row):
+        if row < 0:
+            return
+        group = self.found[self.groups.currentRow()]
+        other = group[(row + 1) % len(group)]
+        texts = [f"{p.title}\n\n{p.body}\n\n{p.negative}".strip() for p in (other, group[row])]
+        show_diff(self.preview, diff(*texts), self.colors)
+
+    def merge(self):
+        group, row = self.found[self.groups.currentRow()], self.members.currentRow()
+        if ask(self, self.t("similar_ask", n=len(group) - 1, title=group[row].title),
+               self.t("similar_yes"), self.t("cancel")):
+            self.merge_action(group[row], [p for i, p in enumerate(group) if i != row])
+            self.reload()
 
 
 class ConnectDialog(QDialog):
@@ -267,7 +450,7 @@ class ConnectDialog(QDialog):
             box.addStretch()
             tabs.addTab(page, name)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 20)
+        layout.setContentsMargins(24, 20, 24, 16)
         layout.setSpacing(16)
         layout.addWidget(label(t("connect_intro"), wrap=True))
         layout.addWidget(tabs, 1)

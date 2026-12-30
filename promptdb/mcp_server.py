@@ -27,6 +27,7 @@ TOOLS = [
                 "tag": {"type": "string"},
                 "tags": {"type": "array", "items": {"type": "string"},
                          "description": "Only prompts that have all of these tags."},
+                "collection": {"type": "string", "description": "Only prompts in this collection (project or topic)."},
                 "favorite": {"type": "boolean", "description": "Only favorites."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
                 "offset": {"type": "integer", "minimum": 0, "default": 0},
@@ -48,7 +49,7 @@ TOOLS = [
     },
     {
         "name": "list_categories",
-        "description": "List the kinds and tags in the archive with how many prompts each has.",
+        "description": "List the kinds, tags and collections in the archive with how many prompts each has.",
         "inputSchema": {"type": "object", "properties": {}},
     },
 ]
@@ -84,12 +85,14 @@ def search_prompts(store, args):
     if _string(args, "tag"):
         tags = [*tags, args["tag"]]
     found = store.list(_string(args, "query"), kind or None, tags,
-                       args.get("favorite") is True)
+                       args.get("favorite") is True,
+                       collection=_string(args, "collection") or None)
     limit, offset = _integer(args, "limit", 20, 1, 100), _integer(args, "offset", 0, 0, 10**9)
     return {
         "total": len(found),
         "prompts": [{
-            "id": p.id, "title": p.title, "kind": p.kind, "model": p.model, "tags": p.tags,
+            "id": p.id, "title": p.title, "kind": p.kind, "model": p.model,
+            "collection": p.collection, "tags": p.tags,
             "favorite": p.favorite, "description": p.description,
             "preview": " ".join(p.body.split())[:200], "variables": variables(p.body, p.negative),
         } for p in found[offset:offset + limit]],
@@ -108,7 +111,7 @@ def get_prompt(store, args):
         prompt = matches[0] if matches else None
     else:
         raise ToolError("Pass an id or a title")
-    if prompt is None:
+    if prompt is None or prompt.deleted_at:
         raise ToolError("No such prompt. Use search_prompts to find it.")
     values = args.get("variables") or {}
     if not isinstance(values, dict):
@@ -126,6 +129,8 @@ def get_prompt(store, args):
         result["defaults_used"] = used
     if prompt.model:
         result["model"] = prompt.model
+    if prompt.collection:
+        result["collection"] = prompt.collection
     if prompt.notes:
         result["notes"] = prompt.notes
     if prompt.negative:
@@ -136,7 +141,8 @@ def get_prompt(store, args):
 
 
 def list_categories(store, args):
-    return {"kinds": store.kind_counts(), "tags": store.tag_counts()}
+    return {"kinds": store.kind_counts(), "tags": store.tag_counts(),
+            "collections": store.collection_counts()}
 
 
 HANDLERS = {"search_prompts": search_prompts, "get_prompt": get_prompt, "list_categories": list_categories}

@@ -34,3 +34,6 @@ dist/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Local project notes, never published
+.agents/

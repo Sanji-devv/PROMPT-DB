@@ -2,12 +2,14 @@
 from datetime import datetime
 
 from PyQt6.QtCore import QDateTime, QLocale, QRect, QRectF, QSize, Qt
-from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImageReader, QPainter, QPainterPath,
-                         QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat)
-from PyQt6.QtWidgets import QFrame, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate
+from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QImageReader, QPainter, QPainterPath,
+                         QPixmap, QSyntaxHighlighter, QTextCharFormat)
+from PyQt6.QtWidgets import QComboBox, QFrame, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate
 
-from ..templating import PATTERN
+from ..store import find_words
+from ..templating import PATTERN, render_marked
 from . import theme
+from .icons import icon, paint_icon
 
 PROMPT_ROLE = Qt.ItemDataRole.UserRole
 
@@ -24,21 +26,47 @@ def label(text="", name="", wrap=False, selectable=False):
     return widget
 
 
-def button(text, action, name=""):
+def units(text):
+    """Length as Qt counts it: UTF-16 units, so an emoji is two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def button(text, action, name="", picture=None):
     widget = QPushButton(text)
     widget.setObjectName(name)
+    if picture:
+        widget.setIcon(picture)
+        widget.setIconSize(QSize(16, 16))
     widget.setAutoDefault(False)
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     widget.clicked.connect(lambda: action())
     return widget
 
 
-def menu_button(text, menu, name=""):
-    widget = QPushButton(text)
-    widget.setObjectName(name)
+def icon_button(picture, text, action, name="iconBtn"):
+    """A square button without a caption; the text is its tooltip and accessible name."""
+    widget = button("", action, name, picture)
+    widget.setFixedSize(36, 36)
+    widget.setToolTip(text)
+    widget.setAccessibleName(text)
+    return widget
+
+
+def collection_box(names, current, hint):
+    """Pick an existing collection or type a new one; empty means none."""
+    box = QComboBox()
+    box.setEditable(True)
+    box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+    box.addItems(["", *names])
+    box.setCurrentText(current)
+    box.lineEdit().setPlaceholderText(hint)
+    box.lineEdit().setAcceptDrops(False)
+    return box
+
+
+def menu_button(text, menu, name="", picture=None):
+    widget = button(text, lambda: None, name, picture)
     widget.setProperty("menu", "true")
-    widget.setAutoDefault(False)
-    widget.setCursor(Qt.CursorShape.PointingHandCursor)
     menu.setParent(widget, menu.windowFlags())
     widget.setMenu(menu)
     return widget
@@ -75,16 +103,8 @@ def load_image(path, box: QSize):
     return None if image.isNull() else QPixmap.fromImage(image)
 
 
-def swatch(color: str) -> QIcon:
-    pixmap = QPixmap(14, 14)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(color))
-    painter.drawEllipse(QRectF(3, 3, 8, 8))
-    painter.end()
-    return QIcon(pixmap)
+def kind_icon(kind, dark):
+    return icon(kind, theme.colors(dark)["muted"])
 
 
 def dropped_file(event, types):
@@ -118,10 +138,12 @@ def tell(parent, text):
 
 
 class SlotHighlighter(QSyntaxHighlighter):
-    """Marks the {{blanks}} that are still open."""
+    """Marks the {{blanks}} that are still open, and the words being searched for."""
 
     def __init__(self, document, colors):
         super().__init__(document)
+        self.words = []
+        self.filled = []  # (start, end) of blanks that have a value, in UTF-16 units
         self.set_colors(colors)
 
     def set_colors(self, colors):
@@ -129,14 +151,28 @@ class SlotHighlighter(QSyntaxHighlighter):
         self.format.setBackground(QColor(colors["slot"]))
         self.format.setForeground(QColor(colors["slot_ink"]))
         self.format.setFontWeight(QFont.Weight.DemiBold)
+        self.filled_format = QTextCharFormat()
+        self.filled_format.setBackground(QColor(colors["filled"]))
+        self.filled_format.setForeground(QColor(colors["filled_ink"]))
+        self.match = QTextCharFormat()
+        self.match.setBackground(QColor(colors["match"]))
         self.rehighlight()
 
+    def set_words(self, words):
+        if words != self.words:
+            self.words = words
+            self.rehighlight()
+
     def highlightBlock(self, text):
-        # Qt counts UTF-16 units; Python counts characters (an emoji is one vs. two).
-        def units(s):
-            return len(s.encode("utf-16-le", "surrogatepass")) // 2
+        offset, length = self.currentBlock().position(), units(text)
+        for start, end in self.filled:
+            start, end = max(0, start - offset), min(length, end - offset)
+            if start < end:
+                self.setFormat(start, end - start, self.filled_format)
         for match in PATTERN.finditer(text):
             self.setFormat(units(text[:match.start()]), units(match.group()), self.format)
+        for start, end in find_words(text, self.words):
+            self.setFormat(units(text[:start]), units(text[start:end]), self.match)
 
 
 class PromptText(QPlainTextEdit):
@@ -149,10 +185,19 @@ class PromptText(QPlainTextEdit):
         self.setTabChangesFocus(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.frame = 22  # padding and border from the stylesheet, plus a little room
+        self.document().setDocumentMargin(0)
         self.highlighter = SlotHighlighter(self.document(), colors)
         self.document().documentLayout().documentSizeChanged.connect(lambda _: self.fit())
 
+    def show_filled(self, text, values):
+        """The text with its blanks filled in, and the filled places marked."""
+        text, spans = render_marked(text.replace("\r\n", "\n").replace("\r", "\n"), values)
+        self.highlighter.filled = [(units(text[:start]), units(text[:end])) for start, end in spans]
+        self.setPlainText(text)
+
     def set_mono(self, mono):
+        self.frame = 34 if mono else 22
         self.setProperty("mono", "true" if mono else "false")
         self.style().unpolish(self)
         self.style().polish(self)
@@ -160,7 +205,7 @@ class PromptText(QPlainTextEdit):
 
     def fit(self):
         lines = max(1, int(self.document().size().height()))
-        height = lines * self.fontMetrics().lineSpacing() + 2 * int(self.document().documentMargin()) + 34
+        height = lines * self.fontMetrics().lineSpacing() + 2 * int(self.document().documentMargin()) + self.frame
         if self.height() != height:
             self.setFixedHeight(height)
 
@@ -173,11 +218,11 @@ class PromptText(QPlainTextEdit):
 
 
 class NavDelegate(QStyledItemDelegate):
-    """Sidebar row with left dot/icon, label, and right-aligned pill count."""
+    """Sidebar row: line icon, label and a quiet count on the right."""
 
     COUNT_ROLE = Qt.ItemDataRole.UserRole + 1
-    DOT_ROLE = Qt.ItemDataRole.UserRole + 2
-    HEIGHT = 29
+    ICON_ROLE = Qt.ItemDataRole.UserRole + 2
+    HEIGHT = 32
 
     def __init__(self, parent, settings):
         super().__init__(parent)
@@ -190,183 +235,150 @@ class NavDelegate(QStyledItemDelegate):
         c = theme.colors(self.settings.dark)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        rect = option.rect.adjusted(2, 1, -2, -1)
+        focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        rect = option.rect.adjusted(0, 1, 0, -1)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if selected or hovered or focused:
+            painter.setPen(QColor(c["muted"]) if focused else Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(c["selected" if selected else "hover"]))
+            painter.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
 
-        if selected:
-            painter.setBrush(QColor(c["accent_soft"]))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(QRectF(rect), 8, 8)
-        elif hovered:
-            painter.setBrush(QColor(c["hover"]))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(QRectF(rect), 8, 8)
-
-        dot_color = index.data(self.DOT_ROLE)
-        left = rect.left() + 10
-        if dot_color:
-            painter.setBrush(QColor(dot_color))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawEllipse(QRectF(left, rect.center().y() - 3.5, 7, 7))
-            left += 15
+        left, right = rect.left() + 8, rect.right() - 8
+        name = index.data(self.ICON_ROLE)
+        if name:
+            paint_icon(painter, name, c["ink" if selected else "muted"],
+                       QRectF(left, rect.top() + (rect.height() - 16) / 2, 16, 16))
+            left += 26
 
         count = index.data(self.COUNT_ROLE)
-        right = rect.right() - 8
         if count:
-            count_font = QFont(theme.BODY)
-            count_font.setPointSizeF(8)
-            count_font.setWeight(QFont.Weight.DemiBold)
-            painter.setFont(count_font)
-            text = str(count)
-            fm = QFontMetrics(count_font)
-            pill_w = max(20, fm.horizontalAdvance(text) + 10)
-            pill_h = 18
-            pill_rect = QRectF(right - pill_w, rect.center().y() - pill_h / 2, pill_w, pill_h)
-            painter.setBrush(QColor(c["surface"] if selected else c["raised"]))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(pill_rect, 6, 6)
-            painter.setPen(QColor(c["accent_text"] if selected else c["muted"]))
-            painter.drawText(pill_rect.toRect(), Qt.AlignmentFlag.AlignCenter, text)
-            right -= pill_w + 6
+            font = QFont(theme.BODY)
+            font.setPointSizeF(8.5)
+            painter.setFont(font)
+            width = QFontMetrics(font).horizontalAdvance(str(count))
+            painter.setPen(QColor(c["muted"]))
+            painter.drawText(QRect(right - width, rect.top(), width + 1, rect.height()),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(count))
+            right -= width + 8
 
         font = QFont(theme.BODY)
         font.setPointSizeF(9.5)
-        font.setWeight(QFont.Weight.DemiBold if selected else QFont.Weight.Medium)
         painter.setFont(font)
-        painter.setPen(QColor(c["accent_text"] if selected else c["ink_soft"]))
-        label_text = index.data(Qt.ItemDataRole.DisplayRole) or ""
-        fitted = QFontMetrics(font).elidedText(label_text, Qt.TextElideMode.ElideRight, right - left)
+        painter.setPen(QColor(c["ink" if selected else "ink_soft"]))
+        text = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
+                                             Qt.TextElideMode.ElideRight, right - left)
         painter.drawText(QRect(left, rect.top(), right - left, rect.height()),
-                         Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, fitted)
+                         Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, text)
         painter.restore()
 
 
-class PromptDelegate(QStyledItemDelegate):
-    """Floating rounded card row with accent dot/bar, title, preview, model & tags."""
+def about_text(prompt, t, tags=None):
+    """Kind, model, collection and tags on one line."""
+    names = " ".join(f"#{tag}" for tag in prompt.tags[:tags])
+    return "  ·  ".join(filter(None, (t("kind_" + prompt.kind), prompt.model, prompt.collection, names)))
 
-    HEIGHT = 96
+
+def preview_text(prompt, words):
+    """One line about a prompt; while searching, the place where a word was found."""
+    for text in (prompt.description, prompt.body, prompt.negative, prompt.notes, prompt.collection) if words else ():
+        spans = find_words(text, words)
+        if spans:
+            found = spans[0][0]
+            start = max(0, found - 30)
+            if start:  # begin at a whole word
+                start = text.find(" ", start, found) + 1 or found
+            return ("… " if start else "") + " ".join(text[start:start + 270].split())
+    return " ".join((prompt.description or prompt.body or prompt.negative)[:240].split())
+
+
+class PromptDelegate(QStyledItemDelegate):
+    """List row: title, one line of the text, then kind, model and tags."""
+
+    HEIGHT = 84
 
     def __init__(self, parent, settings):
         super().__init__(parent)
         self.settings = settings
         self.thumbnails = {}
+        self.words = []
 
     def sizeHint(self, option, index):
         return QSize(240, self.HEIGHT)
 
     def thumbnail(self, path):
         if path not in self.thumbnails:
-            self.thumbnails[path] = load_image(path, QSize(56, 56))
+            self.thumbnails[path] = load_image(path, QSize(160, 160))
         return self.thumbnails[path]
+
+    def draw_line(self, painter, rect, text, color, background):
+        """One line of text with the search words marked."""
+        metrics = painter.fontMetrics()
+        text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, max(20, rect.width()))
+        for start, end in find_words(text, self.words):
+            left = rect.left() + metrics.horizontalAdvance(text[:start])
+            width = metrics.horizontalAdvance(text[:end]) + rect.left() - left
+            painter.fillRect(QRect(left, rect.center().y() - metrics.height() // 2, width, metrics.height()),
+                             QColor(background))
+        painter.setPen(QColor(color))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, text)
 
     def paint(self, painter, option, index):
         prompt = index.data(PROMPT_ROLE)
         c = theme.colors(self.settings.dark)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        card = option.rect.adjusted(10, 4, -10, -4)
-        kind_color = QColor(theme.KIND_COLORS[prompt.kind])
+        row = option.rect
 
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        if selected or hovered:
+            painter.fillRect(row, QColor(c["selected" if selected else "hover"]))
+        left, right = row.left() + 16, row.right() - 16
+        painter.fillRect(QRect(left, row.bottom(), right - left, 1), QColor(c["line"]))
+        if option.state & QStyle.StateFlag.State_HasFocus:
+            painter.fillRect(QRect(row.left(), row.top(), 2, row.height()), QColor(c["accent"]))
 
-        # Card surface + crisp border
-        fill = c["selected"] if selected else c["surface"]
-        border = c["accent"] if selected else (c["line_strong"] if hovered else c["line"])
-        painter.setBrush(QColor(fill))
-        painter.setPen(QPen(QColor(border), 1.5 if selected else 1.0))
-        painter.drawRoundedRect(QRectF(card), 10, 10)
-
-        # Subtle rounded vertical kind indicator inside selected/all cards
-        bar_h = card.height() - 24
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(kind_color)
-        painter.drawRoundedRect(QRectF(card.left() + 8, card.top() + 12, 3.5, bar_h), 1.75, 1.75)
-
-        left = card.left() + 20
-        right = card.right() - 14
         picture = self.thumbnail(prompt.image_path) if prompt.image_path else None
         if picture:
-            thumb_rect = QRectF(right - 52, card.center().y() - 26, 52, 52)
+            place = QRectF(right - 48, row.top() + 18, 48, 48)
+            side = min(picture.width(), picture.height())  # the middle square, never stretched
+            source = QRectF((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
             path = QPainterPath()
-            path.addRoundedRect(thumb_rect, 7, 7)
+            path.addRoundedRect(place, 6, 6)
             painter.save()
             painter.setClipPath(path)
-            painter.drawPixmap(thumb_rect.toRect(), picture)
+            painter.drawPixmap(place, picture, source)
             painter.restore()
-            right -= 62
+            right -= 60
 
-        # Favorite star (warm gold)
         title_right = right
         if prompt.favorite:
-            star_font = QFont(theme.BODY)
-            star_font.setPointSizeF(11)
-            painter.setFont(star_font)
-            painter.setPen(QColor(c["star"]))
-            painter.drawText(QRect(right - 18, card.top() + 11, 18, 22), Qt.AlignmentFlag.AlignCenter, "★")
-            title_right = right - 22
+            paint_icon(painter, "favorite", c["ink_soft"], QRectF(right - 14, row.top() + 15, 14, 14), filled=True)
+            title_right -= 22
 
-        # Title
-        title_font = QFont(theme.DISPLAY)
-        title_font.setPointSizeF(10.5)
-        title_font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(title_font)
-        painter.setPen(QColor(c["ink"]))
-        title_text = QFontMetrics(title_font).elidedText(
-            prompt.title, Qt.TextElideMode.ElideRight, max(20, title_right - left)
-        )
-        painter.drawText(QRect(left, card.top() + 11, title_right - left, 22),
-                         Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, title_text)
+        font = QFont(theme.BODY)
+        font.setPointSizeF(9.5)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        self.draw_line(painter, QRect(left, row.top() + 12, title_right - left, 20),
+                       prompt.title, c["ink"], c["match"])
 
-        # Preview line
-        preview_font = QFont(theme.BODY)
-        preview_font.setPointSizeF(8.75)
-        painter.setFont(preview_font)
+        font.setWeight(QFont.Weight.Normal)
+        painter.setFont(font)
+        self.draw_line(painter, QRect(left, row.top() + 33, right - left, 18),
+                       preview_text(prompt, self.words), c["ink_soft"], c["match"])
+
+        font.setPointSizeF(8.5)
+        painter.setFont(font)
         painter.setPen(QColor(c["muted"]))
-        preview = " ".join((prompt.description or prompt.body or prompt.negative)[:240].split())
-        preview_text = QFontMetrics(preview_font).elidedText(
-            preview, Qt.TextElideMode.ElideRight, max(20, right - left)
-        )
-        painter.drawText(QRect(left, card.top() + 34, right - left, 19),
-                         Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, preview_text)
-
-        # Bottom metadata row: tags/kind pill + optional model
-        meta_font = QFont(theme.BODY)
-        meta_font.setPointSizeF(8)
-        meta_font.setWeight(QFont.Weight.Medium)
-        painter.setFont(meta_font)
-        fm = QFontMetrics(meta_font)
-        x = left
-        y = card.top() + 58
-        pill_h = 20
-
-        kind_label = self.settings.t("kind_" + prompt.kind)
-        chips = [(kind_label, c["raised"], c["ink_soft"])]
-        if prompt.model:
-            chips.append((prompt.model, c["hover"], c["muted"]))
-        for tag in prompt.tags[:2]:
-            chips.append((f"#{tag}", c["accent_soft"], c["accent_text"]))
-
-        for text, bg, fg in chips:
-            elided = fm.elidedText(text, Qt.TextElideMode.ElideRight, 110)
-            w = fm.horizontalAdvance(elided) + 14
-            if x + w > right:
-                break
-            pill_rect = QRectF(x, y, w, pill_h)
-            painter.setBrush(QColor(bg))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(pill_rect, 6, 6)
-            painter.setPen(QColor(fg))
-            painter.drawText(pill_rect.toRect(), Qt.AlignmentFlag.AlignCenter, elided)
-            x += w + 6
-
+        meta_right = right
         if prompt.use_count:
-            used_text = f"{prompt.use_count}×"
-            uw = fm.horizontalAdvance(used_text)
-            if x + uw < right:
-                painter.setPen(QColor(c["muted"]))
-                painter.drawText(QRect(right - uw, y, uw, pill_h),
-                                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, used_text)
-
+            used = f"{prompt.use_count}×"
+            width = painter.fontMetrics().horizontalAdvance(used)
+            painter.drawText(QRect(right - width, row.top() + 54, width + 1, 16),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, used)
+            meta_right -= width + 12
+        self.draw_line(painter, QRect(left, row.top() + 54, meta_right - left, 16),
+                       about_text(prompt, self.settings.t, tags=2), c["muted"], c["match"])
         painter.restore()

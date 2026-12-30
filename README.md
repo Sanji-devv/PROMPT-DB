@@ -9,12 +9,20 @@ Yerel olarak çalışan, her tür yapay zekâ promptunu saklayan ve yerel yapay 
 - **Açık ve koyu tema, Türkçe ve İngilizce:** Ayarlar anında uygulanır ve kaydedilir.
 - **Türkçe duyarsız arama:** Başlık, metin, açıklama ve etiketlerde `İ/ı/I` ve aksan duyarsız arama.
 - **`{{değişken}}` şablonları:** Değişkenler renkle vurgulanır, kopyalamadan önce doldurulabilir. `{{dil=Türkçe}}` yazımı varsayılan değer verir.
+- **Hızlı kopyalama:** Uygulama açıkken herhangi bir programda `Ctrl+Alt+P` ile küçük arama penceresi açılır; boşluklar doldurulup prompt kopyalanır (Windows).
+- **Arka planda çalışma:** Pencere kapanınca saatin yanında çalışmayı sürdürür; Arşiv menüsünden kapatılabilir.
+- **Tek dosyada tam yedek:** Promptlar, geçmiş ve kapaklar bir `.zip` dosyasına kaydedilip başka bilgisayarda yüklenebilir.
+- **Benzer promptlar:** Aynı ya da çok benzer kayıtlar bulunup birleştirilebilir.
+- **Örnek promptlar:** Boş arşive tek tıkla eklenir.
+- **Arama vurgusu:** Aranan kelimeler listede ve metinde işaretlenir.
+- **Koleksiyonlar:** Promptlar proje veya konuya göre toplanır; sol üstten seçilen koleksiyon bütün ekranı süzer.
 - **Çoklu etiket:** Seçilen etiketlerin hepsini taşıyan promptlar listelenir.
-- **Toplu işlem:** Ctrl veya Shift ile seçilen promptları birlikte etiketleme, tür değiştirme, dışa aktarma ve silme.
+- **Toplu işlem:** Ctrl veya Shift ile seçilen promptları birlikte kopyalama, etiketleme, tür değiştirme, dışa aktarma ve silme.
 - **Sürüm karşılaştırma:** Eski sürümle şimdiki arasındaki farklar kelime kelime gösterilir.
 - **Sürükle-bırak ve önizleme:** Pencereye `.json`/`.db`, düzenleyiciye kapak görseli bırakılabilir; içe aktarmadan önce ne ekleneceği gösterilir.
 - **Güvenli negatif prompt:** Yalnızca görsel ve video türünde görünür; tür değişse bile metin silinmez.
-- **Veri güvenliği:** Silme onayı, sürüm geçmişi ve geri yükleme, otomatik günlük yedekler.
+- **Veri güvenliği:** Silme onayı, çöp kutusu, sürüm geçmişi, otomatik günlük yedekler ve uygulama içinden yedeğe dönme.
+- **Kalıcı kapak görselleri:** Kapaklar veri klasörüne kopyalanır; özgün dosya taşınsa da kaybolmaz.
 - **Kayıpsız geçiş:** Eski `prompts_data.json` yalnızca okunur ve ilk açılışta tek seferlik SQLite'a taşınır.
 - **Salt okunur yapay zekâ erişimi (MCP):** Uygulama kapalıyken bile yerel AI araçları arşivi arayabilir ve okuyabilir; hiçbir kaydı silemez veya değiştiremez.
 
@@ -46,4 +54,4 @@ Agent yönergesi: Kullanıcı kayıtlı promptlarından söz ettiğinde önce `s
 
 ## Veri Konumu
 
-Kullanıcı verileri depo dışında, `%APPDATA%\PromptDB` klasöründe tutulur (`prompts.db`, `backups\`, `settings.json`). `PROMPTDB_HOME` ortam değişkeniyle farklı bir klasör seçilebilir.
+Kullanıcı verileri depo dışında, `%APPDATA%\PromptDB` klasöründe tutulur (`prompts.db`, `backups\`, `images\`, `settings.json`). `PROMPTDB_HOME` ortam değişkeniyle farklı bir klasör seçilebilir.

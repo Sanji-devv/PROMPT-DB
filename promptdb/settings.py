@@ -9,9 +9,12 @@ DEFAULTS = {
     "language": "en",
     "sort": "updated",
     "section": ["all", None],
+    "collection": None,
     "splitter_sizes": [230, 390, 700],
     "window_size": [1320, 820],
     "window_maximized": False,
+    "tray": True,  # keep running next to the clock when the window is closed
+    "tray_told": False,
 }
 
 

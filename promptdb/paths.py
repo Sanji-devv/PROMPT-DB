@@ -26,5 +26,9 @@ def backup_dir() -> Path:
     return data_dir() / "backups"
 
 
+def image_dir() -> Path:
+    return data_dir() / "images"
+
+
 def settings_path() -> Path:
     return data_dir() / "settings.json"

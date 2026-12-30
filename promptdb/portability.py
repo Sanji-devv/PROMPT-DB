@@ -11,7 +11,7 @@ from pathlib import Path
 from .store import KINDS, Store, clean, fold
 
 FORMATS = ("json", "md", "html", "csv", "xml", "yaml", "txt")
-EXPORT_FIELDS = ("title", "kind", "model", "description", "notes", "tags", "body", "negative",
+EXPORT_FIELDS = ("title", "kind", "model", "description", "notes", "collection", "tags", "body", "negative",
                  "image_path", "favorite", "use_count", "last_used_at", "created_at", "updated_at")
 
 
@@ -126,6 +126,7 @@ def _markdown(prompts):
     for p in prompts:
         parts.append(f"## {p.title}\n")
         parts.append(f"- kind: {p.kind}" + (f"\n- model: {p.model}" if p.model else "")
+                     + (f"\n- collection: {p.collection}" if p.collection else "")
                      + (f"\n- tags: {', '.join(p.tags)}" if p.tags else "") + "\n")
         if p.description:
             parts.append(p.description + "\n")

@@ -1,77 +1,66 @@
-"""Modern palette, typography and Qt stylesheet (Linear/Raycast-inspired)."""
+"""Palette, typography and Qt stylesheet.
+
+Everything is a neutral grey. The only bright colour is the highlighter yellow
+of a {{blank}}, so the part of a prompt that still needs you is what stands out.
+"""
 from pathlib import Path
+
+from PyQt6.QtCore import Qt
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
 LIGHT = dict(
-    ground="#F3F4F6",      # sidebar
-    list_bg="#F8F9FB",     # list pane
-    surface="#FFFFFF",     # detail pane & inputs
-    raised="#F3F4F6",      # prompt blocks / subtle cards
-    card="#F9FAFB",        # grouped sections
-    ink="#111827",         # primary text
-    ink_soft="#374151",    # secondary body text
-    muted="#6B7280",       # metadata / captions
-    line="#E5E7EB",        # crisp hairlines
-    line_strong="#D1D5DB", # input borders
-    accent="#4F46E5",      # modern indigo
-    accent_text="#4F46E5", # indigo for text
-    accent_hover="#4338CA",
-    accent_soft="#EEF2FF", # soft selection tint
+    ground="#F3F3F1",      # sidebar
+    list_bg="#FAFAF9",     # list pane
+    surface="#FFFFFF",     # reading pane, inputs
+    raised="#F3F3F1",      # code blocks, keycaps
+    ink="#1B1C1A",         # primary text
+    ink_soft="#434541",    # secondary text
+    muted="#686A66",       # metadata, captions
+    line="#E6E6E3",        # hairlines
+    line_strong="#D2D3CF", # input borders
+    accent="#1B1C1A",      # primary button, focus, checked
+    accent_hover="#3A3C38",
     on_accent="#FFFFFF",
-    selected="#EEF2FF",
-    hover="#F3F4F6",
-    slot="#FEF3C7",        # warm amber variable highlight
-    slot_ink="#92400E",
-    star="#F59E0B",        # warm gold favorite star
-    danger="#DC2626",
-    danger_soft="#FEF2F2",
-    danger_border="#FECACA",
-    added="#047857",       # text added since an old version
-    added_soft="#D1FAE5",
+    selected="#E7E7E4",
+    hover="#EEEEEB",
+    slot="#FFE54A",        # a blank that is still open
+    slot_ink="#2A2500",
+    filled="#FFF6BF",      # a blank that has a value
+    filled_ink="#2A2500",
+    match="#D5D7D2",       # search words found in a text
+    danger="#B3261E",
+    danger_soft="#FBECEA",
+    added="#1D6B43",       # text added since an old version
+    added_soft="#E0F1E7",
 )
 
 DARK = dict(
-    ground="#0D1017",      # sidebar (deep obsidian)
-    list_bg="#121620",     # list pane
-    surface="#161B27",     # detail pane
-    raised="#1D2333",      # prompt blocks / subtle cards
-    card="#1B2130",        # grouped sections
-    ink="#F3F4F6",         # primary text
-    ink_soft="#D1D5DB",    # secondary body text
-    muted="#8B95A7",       # metadata / captions
-    line="#252C3D",        # crisp hairlines
-    line_strong="#31394F", # input borders
-    accent="#6366F1",      # luminous indigo
-    accent_text="#A5B4FC", # lighter indigo, readable as text
-    accent_hover="#818CF8",
-    accent_soft="#232846", # soft selection tint
-    on_accent="#FFFFFF",
-    selected="#1F2640",
-    hover="#1C2232",
-    slot="#4A3611",        # warm amber variable highlight
-    slot_ink="#FDE68A",
-    star="#FBBF24",        # warm gold favorite star
-    danger="#F87171",
-    danger_soft="#2E1A1F",
-    danger_border="#5C2B33",
-    added="#6EE7B7",       # text added since an old version
-    added_soft="#12352B",
+    ground="#151615",
+    list_bg="#1A1B1A",
+    surface="#1F201F",
+    raised="#282928",
+    ink="#EDEEEB",
+    ink_soft="#C6C8C3",
+    muted="#9C9E99",
+    line="#2D2F2D",
+    line_strong="#414340",
+    accent="#EDEEEB",
+    accent_hover="#FFFFFF",
+    on_accent="#1B1C1A",
+    selected="#313331",
+    hover="#262826",
+    slot="#F2D93B",
+    slot_ink="#211D00",
+    filled="#4B4417",
+    filled_ink="#F7EDA6",
+    match="#50534F",
+    danger="#F0918A",
+    danger_soft="#3A2321",
+    added="#8BD3AB",
+    added_soft="#1F3529",
 )
 
-# Balanced, modern dot/spine colour per prompt kind (legible in both themes).
-KIND_COLORS = dict(
-    image="#EC4899",   # pink
-    video="#F97316",   # orange
-    audio="#8B5CF6",   # violet
-    chat="#14B8A6",    # teal
-    system="#3B82F6",  # blue
-    code="#10B981",    # emerald
-    writing="#EAB308", # amber
-    other="#64748B",   # slate
-)
-
-DISPLAY = "Segoe UI"
 BODY = "Segoe UI"
 MONO = "Cascadia Mono, Consolas"
 
@@ -80,10 +69,17 @@ def colors(dark: bool) -> dict:
     return DARK if dark else LIGHT
 
 
+def apply(app, dark: bool):
+    # Also gives the window's own title bar the theme of the app.
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)
+    app.setStyleSheet(stylesheet(dark))
+
+
 def stylesheet(dark: bool) -> str:
     c = colors(dark)
     chevron = (ASSETS / f"chevron-{'dark' if dark else 'light'}.svg").as_posix()
-    check = (ASSETS / "check.svg").as_posix()
+    check = (ASSETS / f"check{'-dark' if dark else ''}.svg").as_posix()
+    # Text sizes: 8.5 caption, 9.5 interface, 11 reading, 18 title. Weights: 400 and 600.
     return f"""
     * {{
         font-family: "{BODY}";
@@ -94,149 +90,87 @@ def stylesheet(dark: bool) -> str:
     #sidebar {{ background: {c['ground']}; border-right: 1px solid {c['line']}; }}
     #listPane {{ background: {c['list_bg']}; border-right: 1px solid {c['line']}; }}
     #detailPane, #detailBody {{ background: {c['surface']}; }}
+    #actionBar {{ background: {c['surface']}; border-top: 1px solid {c['line']}; }}
     QLabel, QCheckBox {{ background: transparent; }}
     QScrollArea {{ border: none; background: transparent; }}
     QSplitter::handle {{ background: transparent; width: 1px; }}
 
-    #wordmark {{
-        font-family: "{DISPLAY}";
-        font-size: 13.5pt;
-        font-weight: 700;
-        color: {c['ink']};
-        letter-spacing: 0.4px;
-    }}
-    #wordmarkSub {{
-        font-size: 8pt;
-        color: {c['muted']};
-    }}
-    #title {{
-        font-family: "{DISPLAY}";
-        font-size: 20pt;
-        font-weight: 700;
-        color: {c['ink']};
-    }}
-    #heading {{
-        font-family: "{DISPLAY}";
-        font-size: 8.5pt;
-        font-weight: 700;
-        color: {c['muted']};
-        letter-spacing: 0.6px;
-    }}
-    #muted {{ color: {c['muted']}; font-size: 9pt; }}
-    #description {{ color: {c['ink_soft']}; font-size: 10pt; }}
-    #problem {{ color: {c['danger']}; font-size: 9pt; font-weight: 600; }}
-    #empty {{ color: {c['muted']}; font-size: 10pt; }}
-
-    #card {{
-        background: {c['card']};
+    #wordmark {{ font-size: 11pt; font-weight: 600; }}
+    #title {{ font-size: 18pt; font-weight: 600; }}
+    #subtitle {{ font-size: 11pt; font-weight: 600; }}
+    #heading {{ font-size: 9.5pt; font-weight: 600; color: {c['ink_soft']}; }}
+    #caption {{ font-size: 8.5pt; color: {c['muted']}; }}
+    #muted {{ color: {c['muted']}; }}
+    #description {{ color: {c['ink_soft']}; font-size: 11pt; }}
+    #problem {{ color: {c['danger']}; }}
+    #empty {{ color: {c['muted']}; }}
+    #keycap {{
+        background: {c['raised']};
         border: 1px solid {c['line']};
-        border-radius: 12px;
+        border-radius: 4px;
+        padding: 0px 4px;
+        font-size: 8.5pt;
+        color: {c['muted']};
     }}
+    #quick {{
+        background: {c['list_bg']};
+        border: 1px solid {c['line_strong']};
+    }}
+    #quickForm {{ background: {c['list_bg']}; }}
     #divider {{
         background: {c['line']};
         min-height: 1px;
         max-height: 1px;
     }}
-    #pill {{
-        background: {c['raised']};
-        border: 1px solid {c['line']};
-        border-radius: 6px;
-        padding: 2px 9px;
-        font-size: 8.5pt;
-        font-weight: 600;
-        color: {c['ink_soft']};
-    }}
-    #tagPill {{
-        background: {c['accent_soft']};
-        border-radius: 6px;
-        padding: 2px 8px;
-        font-size: 8.5pt;
-        font-weight: 500;
-        color: {c['accent_text']};
-    }}
-    #navCount {{
-        color: {c['muted']};
-        font-size: 8.5pt;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 6px;
-        background: {c['hover']};
-    }}
 
-    QPushButton, QToolButton {{
+    QPushButton {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
         border-radius: 8px;
-        padding: 6px 14px;
-        font-weight: 500;
-        color: {c['ink']};
+        padding: 7px 14px;
+        min-height: 20px;
     }}
-    QPushButton:hover, QToolButton:hover {{
-        background: {c['hover']};
-        border-color: {c['muted']};
-    }}
-    QPushButton:pressed, QToolButton:pressed {{
-        background: {c['selected']};
-    }}
-    QPushButton:focus, QToolButton:focus {{
-        border-color: {c['accent']};
-    }}
-    QPushButton#primary {{
+    QPushButton:hover {{ background: {c['hover']}; }}
+    QPushButton:pressed {{ background: {c['selected']}; }}
+    QPushButton:focus, QMessageBox QPushButton:default {{ border-color: {c['accent']}; }}
+    QPushButton:disabled {{ color: {c['muted']}; border-color: {c['line']}; }}
+    QPushButton#primary, QPushButton#primaryIcon {{
         background: {c['accent']};
         color: {c['on_accent']};
-        border: 1px solid {c['accent']};
+        border-color: {c['accent']};
         font-weight: 600;
     }}
-    QPushButton#primary:hover {{
+    QPushButton#primary:hover, QPushButton#primaryIcon:hover {{
         background: {c['accent_hover']};
         border-color: {c['accent_hover']};
     }}
-    QPushButton#ghost {{
-        background: transparent;
-        border: 1px solid transparent;
-        color: {c['ink_soft']};
-        padding: 6px 10px;
-    }}
-    QPushButton#ghost:hover {{
-        background: {c['hover']};
-        border-color: {c['line']};
-        color: {c['ink']};
-    }}
-    QPushButton#danger {{
-        background: {c['danger_soft']};
-        border: 1px solid {c['danger_border']};
-        color: {c['danger']};
-        font-weight: 600;
-    }}
-    QPushButton#danger:hover {{
-        background: {c['danger']};
-        border-color: {c['danger']};
-        color: #FFFFFF;
-    }}
-    QPushButton#star {{
-        font-size: 16pt;
-        padding: 2px 8px;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 8px;
-        color: {c['star']};
-    }}
-    QPushButton#star:hover {{
-        background: {c['hover']};
+    QPushButton#primary:focus, QPushButton#primaryIcon:focus {{ border: 2px solid {c['muted']}; }}
+    QPushButton#primary:focus {{ padding: 6px 13px; }}
+    QPushButton#primary:disabled {{
+        background: {c['raised']};
+        color: {c['muted']};
         border-color: {c['line']};
     }}
+    QPushButton#ghost, QPushButton#iconBtn, QPushButton#sidebarBtn, QPushButton#danger {{
+        background: transparent;
+        border-color: transparent;
+    }}
+    QPushButton#ghost {{ color: {c['ink_soft']}; padding: 7px 12px; }}
+    QPushButton#primaryIcon, QPushButton#iconBtn {{ padding: 0px; }}
     QPushButton#sidebarBtn {{
-        background: {c['surface']};
-        border: 1px solid {c['line']};
-        border-radius: 8px;
-        padding: 7px 12px;
-        font-weight: 500;
+        color: {c['ink_soft']};
+        padding: 5px 8px;
+        text-align: left;
     }}
-    QPushButton#sidebarBtn:hover {{
-        background: {c['accent_soft']};
+    QPushButton#danger {{ color: {c['danger']}; }}
+    QPushButton#ghost:hover, QPushButton#iconBtn:hover, QPushButton#sidebarBtn:hover {{
+        background: {c['hover']};
+    }}
+    QPushButton#danger:hover {{ background: {c['danger_soft']}; }}
+    QPushButton#ghost:focus, QPushButton#iconBtn:focus, QPushButton#sidebarBtn:focus {{
         border-color: {c['accent']};
-        color: {c['accent_text']};
     }}
+    QPushButton#danger:focus {{ border-color: {c['danger']}; }}
     QPushButton::menu-indicator {{
         image: url("{chevron}");
         width: 12px;
@@ -245,10 +179,12 @@ def stylesheet(dark: bool) -> str:
         subcontrol-position: center right;
         right: 10px;
     }}
+    QPushButton#iconBtn::menu-indicator {{ image: none; width: 0px; }}
     QPushButton[menu="true"] {{ padding-right: 28px; }}
+    QCheckBox {{ spacing: 8px; }}
     QCheckBox::indicator {{
-        width: 15px;
-        height: 15px;
+        width: 14px;
+        height: 14px;
         border: 1px solid {c['line_strong']};
         border-radius: 4px;
         background: {c['surface']};
@@ -268,24 +204,19 @@ def stylesheet(dark: bool) -> str:
         selection-background-color: {c['accent']};
         selection-color: {c['on_accent']};
     }}
+    QLineEdit, QComboBox {{ min-height: 20px; }}
     QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QComboBox:hover {{
         border-color: {c['muted']};
     }}
     QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
-        border: 1.5px solid {c['accent']};
+        border-color: {c['accent']};
     }}
-    QLineEdit#searchBox {{
-        background: {c['surface']};
-        border: 1px solid {c['line']};
-        border-radius: 9px;
-        padding: 7px 12px;
-    }}
-    QLineEdit#searchBox:focus {{
-        border: 1.5px solid {c['accent']};
-    }}
-    QComboBox {{
-        padding: 5px 10px;
-        font-size: 9pt;
+    QLineEdit#titleField {{ font-size: 11pt; font-weight: 600; }}
+    QComboBox QLineEdit, QComboBox QLineEdit:hover, QComboBox QLineEdit:focus {{
+        border: none;
+        padding: 0px;
+        min-height: 0px;
+        background: transparent;
     }}
     QComboBox::drop-down {{
         border: none;
@@ -296,78 +227,69 @@ def stylesheet(dark: bool) -> str:
         width: 12px;
         height: 12px;
     }}
+    QComboBox#flat {{
+        background: transparent;
+        border-color: transparent;
+        color: {c['ink_soft']};
+        padding: 3px 8px;
+    }}
+    QComboBox#flat:hover {{ background: {c['hover']}; }}
+    QComboBox#flat:focus {{ border-color: {c['accent']}; }}
     QComboBox QAbstractItemView {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
-        border-radius: 8px;
         padding: 4px;
         selection-background-color: {c['selected']};
         selection-color: {c['ink']};
     }}
 
     #promptText {{
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 0px;
+        padding: 8px 0px;
+        font-size: 11pt;
+    }}
+    #promptText:focus {{ border-bottom-color: {c['line_strong']}; }}
+    #promptText[mono="true"] {{
         background: {c['raised']};
         border: 1px solid {c['line']};
-        border-radius: 10px;
+        border-radius: 8px;
         padding: 14px 16px;
-        font-size: 10.5pt;
-        color: {c['ink']};
-    }}
-    #promptText[mono="true"] {{
         font-family: {MONO};
         font-size: 9.5pt;
     }}
-    #promptText:focus {{
-        border: 1.5px solid {c['accent']};
-    }}
+    #promptText[mono="true"]:focus {{ border-color: {c['muted']}; }}
 
     QListWidget, QListView {{
         background: transparent;
         border: none;
         outline: none;
     }}
-    #sections::item {{
-        padding: 0px;
-        margin: 1px 0px;
-        border-radius: 8px;
-        border: none;
-    }}
-    #sections::item:hover {{
-        background: {c['hover']};
-    }}
-    #sections::item:selected {{
-        background: {c['accent_soft']};
-        color: {c['ink']};
-    }}
-
     #versions::item {{
-        padding: 7px 10px;
+        padding: 8px 10px;
         border-radius: 8px;
     }}
     #versions::item:hover {{ background: {c['hover']}; }}
     #versions::item:selected {{
-        background: {c['accent_soft']};
-        color: {c['accent_text']};
+        background: {c['selected']};
+        color: {c['ink']};
     }}
 
     QMenu {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
-        border-radius: 10px;
-        padding: 6px;
+        padding: 4px;
     }}
     QMenu::item {{
-        padding: 7px 16px;
-        border-radius: 6px;
+        padding: 8px 24px 8px 12px;
+        border-radius: 4px;
     }}
-    QMenu::item:selected {{
-        background: {c['accent_soft']};
-        color: {c['accent_text']};
-    }}
+    QMenu::item:selected {{ background: {c['selected']}; }}
     QMenu::separator {{
         height: 1px;
         background: {c['line']};
-        margin: 5px 8px;
+        margin: 4px 8px;
     }}
 
     QTabWidget::pane {{
@@ -377,17 +299,13 @@ def stylesheet(dark: bool) -> str:
     }}
     QTabBar::tab {{
         background: transparent;
-        padding: 9px 16px;
+        padding: 8px 16px;
         color: {c['muted']};
-        font-weight: 500;
         border-bottom: 2px solid transparent;
     }}
-    QTabBar::tab:hover {{
-        color: {c['ink']};
-    }}
+    QTabBar::tab:hover {{ color: {c['ink']}; }}
     QTabBar::tab:selected {{
-        color: {c['accent_text']};
-        font-weight: 600;
+        color: {c['ink']};
         border-bottom-color: {c['accent']};
     }}
 
@@ -407,9 +325,7 @@ def stylesheet(dark: bool) -> str:
         min-height: 28px;
         min-width: 28px;
     }}
-    QScrollBar::handle:hover {{
-        background: {c['muted']};
-    }}
+    QScrollBar::handle:hover {{ background: {c['muted']}; }}
     QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
         background: none;
         border: none;
@@ -418,18 +334,14 @@ def stylesheet(dark: bool) -> str:
     }}
 
     #noticeBar {{
-        background: {c['accent_soft']};
-        color: {c['accent_text']};
-        border-top: 1px solid {c['line']};
-        font-size: 9pt;
-        font-weight: 600;
+        background: {c['accent']};
+        color: {c['on_accent']};
     }}
     QToolTip {{
         background: {c['ink']};
         color: {c['surface']};
         border: none;
-        border-radius: 6px;
-        padding: 5px 8px;
+        padding: 4px 8px;
         font-size: 8.5pt;
     }}
     """

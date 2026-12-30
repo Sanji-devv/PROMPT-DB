@@ -24,6 +24,20 @@ def resolve(values: dict, *texts) -> dict:
     return {**defaults(*texts), **{k: v for k, v in values.items() if v not in (None, "")}}
 
 
+def render_marked(text: str, values: dict) -> tuple:
+    """Like render(), plus the (start, end) of every place that was filled."""
+    parts, spans, length, last = [], [], 0, 0
+    for match in PATTERN.finditer(text):
+        if match.group(1) not in values:
+            continue
+        before, value = text[last:match.start()], str(values[match.group(1)])
+        start = length + len(before)
+        length, last = start + len(value), match.end()
+        parts += [before, value]
+        spans.append((start, length))
+    return "".join(parts) + text[last:], spans
+
+
 def render(text: str, values: dict) -> str:
     """Fill the placeholders. Ones without a value stay as they are."""
     return PATTERN.sub(lambda m: str(values.get(m.group(1), m.group(0))), text)
