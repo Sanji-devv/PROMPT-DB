@@ -15,13 +15,22 @@ def _python():
     return str(exe)
 
 
+def _server() -> list:
+    """Program and arguments that start the server."""
+    if getattr(sys, "frozen", False):  # the built .exe has no separate Python
+        return [sys.executable, "--mcp"]
+    return [_python(), str(paths.MCP_ENTRY)]
+
+
 def claude_code_command() -> str:
     env = f'--env "PROMPTDB_HOME={paths.data_dir()}" ' if os.environ.get("PROMPTDB_HOME") else ""
-    return f'claude mcp add prompt-db --scope user {env}-- "{_python()}" "{paths.MCP_ENTRY}"'
+    program, argument = _server()
+    return f'claude mcp add prompt-db --scope user {env}-- "{program}" "{argument}"'
 
 
 def json_config() -> str:
-    server = {"command": _python(), "args": [str(paths.MCP_ENTRY)]}
+    program, argument = _server()
+    server = {"command": program, "args": [argument]}
     if os.environ.get("PROMPTDB_HOME"):
         server["env"] = {"PROMPTDB_HOME": str(paths.data_dir())}
     return json.dumps({"mcpServers": {"prompt-db": server}}, indent=2, ensure_ascii=False)

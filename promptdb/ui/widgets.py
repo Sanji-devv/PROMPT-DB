@@ -1,13 +1,14 @@
 """Small building blocks shared by the windows."""
 from datetime import datetime
 
-from PyQt6.QtCore import QDateTime, QLocale, QRect, QRectF, QSize, Qt
+from PyQt6.QtCore import QDateTime, QLocale, QPoint, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QImageReader, QPainter, QPainterPath,
                          QPixmap, QSyntaxHighlighter, QTextCharFormat)
-from PyQt6.QtWidgets import QComboBox, QFrame, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate
+from PyQt6.QtWidgets import (QComboBox, QFrame, QLabel, QLayout, QMessageBox, QPlainTextEdit, QPushButton, QStyle,
+                             QStyledItemDelegate)
 
 from ..store import find_words
-from ..templating import PATTERN, render_marked
+from ..templating import PATTERN, defaults, render_marked, variables
 from . import theme
 from .icons import icon, paint_icon
 
@@ -70,6 +71,63 @@ def menu_button(text, menu, name="", picture=None):
     menu.setParent(widget, menu.windowFlags())
     widget.setMenu(menu)
     return widget
+
+
+class FlowLayout(QLayout):
+    """Puts widgets next to each other and continues on a new line when the width runs out."""
+
+    def __init__(self, parent, gap=6):
+        super().__init__(parent)
+        self.items, self.gap = [], gap
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.items.append(item)
+
+    def count(self):
+        return len(self.items)
+
+    def itemAt(self, index):
+        return self.items[index] if 0 <= index < len(self.items) else None
+
+    def takeAt(self, index):
+        return self.items.pop(index) if 0 <= index < len(self.items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.arrange(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self.arrange(rect, move=True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self.items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def arrange(self, rect, move):
+        """Place the items if move is set. Returns the height they need."""
+        x, y, line = rect.left(), rect.top(), 0
+        for item in self.items:
+            size = item.sizeHint()
+            if line and x + size.width() > rect.left() + rect.width():
+                x, y, line = rect.left(), y + line + self.gap, 0
+            if move:
+                size.setWidth(min(size.width(), rect.width()))
+                item.setGeometry(QRect(QPoint(x, y), size))
+            x += size.width() + self.gap
+            line = max(line, size.height())
+        return y + line - rect.top()
 
 
 def divider():
@@ -196,8 +254,10 @@ class PromptText(QPlainTextEdit):
         self.highlighter.filled = [(units(text[:start]), units(text[:end])) for start, end in spans]
         self.setPlainText(text)
 
-    def set_mono(self, mono):
-        self.frame = 34 if mono else 22
+    def set_sheet(self, mono=False):
+        """Show the text on a sheet of its own, in a fixed-width font for code."""
+        self.frame = 38
+        self.setProperty("sheet", "true")
         self.setProperty("mono", "true" if mono else "false")
         self.style().unpolish(self)
         self.style().polish(self)
@@ -222,6 +282,7 @@ class NavDelegate(QStyledItemDelegate):
 
     COUNT_ROLE = Qt.ItemDataRole.UserRole + 1
     ICON_ROLE = Qt.ItemDataRole.UserRole + 2
+    GAP_ROLE = Qt.ItemDataRole.UserRole + 3  # free space above the row, to form groups
     HEIGHT = 32
 
     def __init__(self, parent, settings):
@@ -229,14 +290,14 @@ class NavDelegate(QStyledItemDelegate):
         self.settings = settings
 
     def sizeHint(self, option, index):
-        return QSize(180, self.HEIGHT)
+        return QSize(180, self.HEIGHT + (index.data(self.GAP_ROLE) or 0))
 
     def paint(self, painter, option, index):
         c = theme.colors(self.settings.dark)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
-        rect = option.rect.adjusted(0, 1, 0, -1)
+        rect = option.rect.adjusted(0, 1 + (index.data(self.GAP_ROLE) or 0), 0, -1)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if selected or hovered or focused:
@@ -265,7 +326,8 @@ class NavDelegate(QStyledItemDelegate):
         font = QFont(theme.BODY)
         font.setPointSizeF(9.5)
         painter.setFont(font)
-        painter.setPen(QColor(c["ink" if selected else "ink_soft"]))
+        # A section without prompts steps back, so the ones in use are found faster.
+        painter.setPen(QColor(c["ink" if selected else "muted" if count == 0 else "ink_soft"]))
         text = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
                                              Qt.TextElideMode.ElideRight, right - left)
         painter.drawText(QRect(left, rect.top(), right - left, rect.height()),
@@ -273,10 +335,10 @@ class NavDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-def about_text(prompt, t, tags=None):
-    """Kind, model, collection and tags on one line."""
-    names = " ".join(f"#{tag}" for tag in prompt.tags[:tags])
-    return "  ·  ".join(filter(None, (t("kind_" + prompt.kind), prompt.model, prompt.collection, names)))
+def about_text(prompt, t):
+    """Model, collection and two tags on one line; the kind if there is nothing else to say."""
+    names = " ".join(f"#{tag}" for tag in prompt.tags[:2])
+    return "  ·  ".join(filter(None, (prompt.model, prompt.collection, names))) or t("kind_" + prompt.kind)
 
 
 def preview_text(prompt, words):
@@ -293,9 +355,10 @@ def preview_text(prompt, words):
 
 
 class PromptDelegate(QStyledItemDelegate):
-    """List row: title, one line of the text, then kind, model and tags."""
+    """List row: cover or kind icon, title, one line of the text, then model and tags."""
 
     HEIGHT = 84
+    TILE = 40
 
     def __init__(self, parent, settings):
         super().__init__(parent)
@@ -332,25 +395,28 @@ class PromptDelegate(QStyledItemDelegate):
 
         painter.save()
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        if selected or hovered:
-            painter.fillRect(row, QColor(c["selected" if selected else "hover"]))
-        left, right = row.left() + 16, row.right() - 16
-        painter.fillRect(QRect(left, row.bottom(), right - left, 1), QColor(c["line"]))
-        if option.state & QStyle.StateFlag.State_HasFocus:
-            painter.fillRect(QRect(row.left(), row.top(), 2, row.height()), QColor(c["accent"]))
+        focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        if selected or hovered or focused:
+            painter.setPen(QColor(c["muted"]) if focused else Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(c["selected" if selected else "hover"]))
+            painter.drawRoundedRect(QRectF(row).adjusted(8.5, 1.5, -8.5, -1.5), 10, 10)
+        left, right = row.left() + 20, row.right() - 20
 
+        place = QRectF(left, row.top() + 14, self.TILE, self.TILE)
+        tile = QPainterPath()
+        tile.addRoundedRect(place, 8, 8)
         picture = self.thumbnail(prompt.image_path) if prompt.image_path else None
         if picture:
-            place = QRectF(right - 48, row.top() + 18, 48, 48)
             side = min(picture.width(), picture.height())  # the middle square, never stretched
             source = QRectF((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
-            path = QPainterPath()
-            path.addRoundedRect(place, 6, 6)
             painter.save()
-            painter.setClipPath(path)
+            painter.setClipPath(tile)
             painter.drawPixmap(place, picture, source)
             painter.restore()
-            right -= 60
+        else:
+            painter.fillPath(tile, QColor(c["surface" if selected or hovered else "raised"]))
+            paint_icon(painter, prompt.kind, c["ink_soft"], place.adjusted(11, 11, -11, -11))
+        left += self.TILE + 12
 
         title_right = right
         if prompt.favorite:
@@ -379,6 +445,18 @@ class PromptDelegate(QStyledItemDelegate):
             painter.drawText(QRect(right - width, row.top() + 54, width + 1, 16),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, used)
             meta_right -= width + 12
+        preset = defaults(prompt.body, prompt.negative)
+        blanks = sum(name not in preset for name in variables(prompt.body, prompt.negative))
+        if blanks:
+            text = self.settings.t("blanks_open", n=blanks)
+            width = painter.fontMetrics().horizontalAdvance(text) + 14
+            pill = QRectF(meta_right - width, row.top() + 54, width, 17)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(c["slot"]))
+            painter.drawRoundedRect(pill, 5, 5)
+            painter.setPen(QColor(c["slot_ink"]))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+            meta_right -= width + 12
         self.draw_line(painter, QRect(left, row.top() + 54, meta_right - left, 16),
-                       about_text(prompt, self.settings.t, tags=2), c["muted"], c["match"])
+                       about_text(prompt, self.settings.t), c["muted"], c["match"])
         painter.restore()

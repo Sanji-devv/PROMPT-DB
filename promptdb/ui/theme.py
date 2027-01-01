@@ -62,6 +62,7 @@ DARK = dict(
 )
 
 BODY = "Segoe UI"
+DISPLAY = '"Segoe UI Variable Display", "Segoe UI"'  # large text; Windows 10 has only the second
 MONO = "Cascadia Mono, Consolas"
 
 
@@ -79,7 +80,7 @@ def stylesheet(dark: bool) -> str:
     c = colors(dark)
     chevron = (ASSETS / f"chevron-{'dark' if dark else 'light'}.svg").as_posix()
     check = (ASSETS / f"check{'-dark' if dark else ''}.svg").as_posix()
-    # Text sizes: 8.5 caption, 9.5 interface, 11 reading, 18 title. Weights: 400 and 600.
+    # Text sizes: 8.5 caption, 9.5 interface, 11 reading, 20 title. Weights: 400 and 600.
     return f"""
     * {{
         font-family: "{BODY}";
@@ -95,8 +96,8 @@ def stylesheet(dark: bool) -> str:
     QScrollArea {{ border: none; background: transparent; }}
     QSplitter::handle {{ background: transparent; width: 1px; }}
 
-    #wordmark {{ font-size: 11pt; font-weight: 600; }}
-    #title {{ font-size: 18pt; font-weight: 600; }}
+    #wordmark {{ font-family: {DISPLAY}; font-size: 12pt; font-weight: 600; }}
+    #title {{ font-family: {DISPLAY}; font-size: 20pt; font-weight: 600; }}
     #subtitle {{ font-size: 11pt; font-weight: 600; }}
     #heading {{ font-size: 9.5pt; font-weight: 600; color: {c['ink_soft']}; }}
     #caption {{ font-size: 8.5pt; color: {c['muted']}; }}
@@ -111,6 +112,22 @@ def stylesheet(dark: bool) -> str:
         padding: 0px 4px;
         font-size: 8.5pt;
         color: {c['muted']};
+    }}
+    #slotPill {{
+        color: {c['muted']};
+        font-size: 8.5pt;
+        padding: 2px 8px;
+        border-radius: 9px;
+    }}
+    #slotPill[open="true"] {{
+        background: {c['slot']};
+        color: {c['slot_ink']};
+        font-weight: 600;
+    }}
+    #chipText {{
+        color: {c['muted']};
+        font-size: 8.5pt;
+        padding: 4px 4px;
     }}
     #quick {{
         background: {c['list_bg']};
@@ -162,6 +179,18 @@ def stylesheet(dark: bool) -> str:
         padding: 5px 8px;
         text-align: left;
     }}
+    QPushButton#chip {{
+        background: {c['raised']};
+        border-color: transparent;
+        border-radius: 12px;
+        color: {c['ink_soft']};
+        font-size: 8.5pt;
+        min-height: 16px;
+        padding: 3px 10px;
+    }}
+    QPushButton#chip:hover {{ background: {c['selected']}; color: {c['ink']}; }}
+    QPushButton#chip:focus {{ border-color: {c['accent']}; }}
+    QPushButton#chip:disabled {{ color: {c['muted']}; }}
     QPushButton#danger {{ color: {c['danger']}; }}
     QPushButton#ghost:hover, QPushButton#iconBtn:hover, QPushButton#sidebarBtn:hover {{
         background: {c['hover']};
@@ -251,15 +280,18 @@ def stylesheet(dark: bool) -> str:
         font-size: 11pt;
     }}
     #promptText:focus {{ border-bottom-color: {c['line_strong']}; }}
+    #promptText[sheet="true"] {{
+        background: {c['list_bg']};
+        border: 1px solid {c['line']};
+        border-radius: 10px;
+        padding: 16px 20px;
+    }}
+    #promptText[sheet="true"]:focus {{ border-color: {c['muted']}; }}
     #promptText[mono="true"] {{
         background: {c['raised']};
-        border: 1px solid {c['line']};
-        border-radius: 8px;
-        padding: 14px 16px;
         font-family: {MONO};
         font-size: 9.5pt;
     }}
-    #promptText[mono="true"]:focus {{ border-color: {c['muted']}; }}
 
     QListWidget, QListView {{
         background: transparent;

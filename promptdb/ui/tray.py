@@ -1,6 +1,5 @@
 """The icon next to the clock that keeps quick copy available."""
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
 from . import theme
@@ -8,20 +7,7 @@ from .hotkey import NAME as HOTKEY
 
 
 def app_icon() -> QIcon:
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.LIGHT["ink"]))
-    painter.drawRoundedRect(QRectF(2, 2, 60, 60), 14, 14)
-    # Lines of a prompt, with one blank to fill in.
-    for color, x, y, width in (("#FFFFFF", 14, 15, 36), (theme.LIGHT["slot"], 14, 28, 22),
-                               ("#FFFFFF", 40, 28, 10), ("#FFFFFF", 14, 41, 26)):
-        painter.setBrush(QColor(color))
-        painter.drawRoundedRect(QRectF(x, y, width, 8), 2, 2)
-    painter.end()
-    return QIcon(pixmap)
+    return QIcon(str(theme.ASSETS / "icon.ico"))
 
 
 class Tray(QSystemTrayIcon):

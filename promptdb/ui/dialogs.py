@@ -442,7 +442,7 @@ class ConnectDialog(QDialog):
             box.addWidget(label(text, wrap=True))
             snippet = PromptText(theme.colors(settings.dark))
             snippet.setPlainText(setup)
-            snippet.set_mono(True)
+            snippet.set_sheet(mono=True)
             box.addWidget(snippet)
             copy = button(t("copy_setup"), lambda: None, "primary")
             copy.clicked.connect(lambda _, s=setup, b=copy: self.copy(s, b))

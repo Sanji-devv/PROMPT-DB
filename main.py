@@ -1,5 +1,13 @@
 """PROMPT DB desktop app. Run: python main.py"""
 import sys
+
+if __name__ == "__main__" and "--mcp" in sys.argv[1:]:
+    # The built .exe is also the server for AI tools; that needs no window.
+    from promptdb.mcp_server import main as serve
+    serve()
+    sys.exit()
+
+import ctypes
 import sqlite3
 import traceback
 
@@ -16,6 +24,9 @@ from promptdb.ui.widgets import tell
 
 
 def main():
+    if sys.platform == "win32" and not getattr(sys, "frozen", False):
+        # Otherwise the taskbar shows the icon of python.exe.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PromptDB")
     app = QApplication(sys.argv)
     app.setApplicationName("PROMPT DB")
     app.setStyle("Fusion")

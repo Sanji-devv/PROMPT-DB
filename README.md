@@ -35,6 +35,15 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+### Windows uygulaması (.exe)
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller main.spec
+```
+
+Sonuç `dist\PROMPT DB` klasörüdür; Python kurulu olmadan çalışır. Klasörü bütün olarak taşı, içindeki `PROMPT DB.exe` tek başına çalışmaz. Aynı dosya `--mcp` ile yapay zekâ araçlarının sunucusu olur. Logo `promptdb/ui/assets/logo.svg` içindedir; değiştirince `python tools/make_icon.py` ikonu yeniden üretir.
+
 ## Yapay Zekâya Bağlama (MCP)
 
 Uygulama içinde **Yapay zekâya bağla** (EN: *Connect an AI*) butonuna tıklayarak:

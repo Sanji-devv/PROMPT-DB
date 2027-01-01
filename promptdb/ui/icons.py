@@ -22,6 +22,7 @@ SHAPES = dict(
     # actions
     search='<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     plus='<path d="M5 12h14"/><path d="M12 5v14"/>',
+    check='<path d="M20 6 9 17l-5-5"/>',
     more='<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     copy='<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
     archive='<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',

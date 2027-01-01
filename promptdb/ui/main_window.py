@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit,
+from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMainWindow, QMenu, QScrollArea, QSplitter,
                              QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 
@@ -20,12 +20,13 @@ from .hotkey import NAME as HOTKEY
 from .quick import QuickWindow
 from .tray import Tray, app_icon
 from .icons import icon
-from .widgets import (PROMPT_ROLE, NavDelegate, PromptDelegate, PromptText, about_text, ask, button, collection_box,
+from .widgets import (PROMPT_ROLE, FlowLayout, NavDelegate, PromptDelegate, PromptText, ask, button, collection_box,
                       divider, dropped_file, icon_button, kind_icon, label, load_image, local_date, menu_button, tell)
 
 FILTER_ROLE = Qt.ItemDataRole.UserRole
 FORMAT_NAMES = {"md": "Markdown", "txt": "TXT"}
 IMPORT_TYPES = (".json", ".db")
+GROUP_GAP = 10  # between the groups of sections in the sidebar
 
 
 def add_formats(menu, export):
@@ -40,6 +41,7 @@ class DetailPane(QWidget):
         super().__init__()
         t, c = window.settings.t, theme.colors(window.settings.dark)
         self.window_, self.prompt, self.fields = window, prompt, {}
+        self.progress = self.main_copy = None
         self.setObjectName("detailPane")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         outer = QVBoxLayout(self)
@@ -84,7 +86,7 @@ class DetailPane(QWidget):
         more.setAccessibleName(t("more_actions"))
         head.addWidget(more, 0, top)
         box.addLayout(head)
-        box.addWidget(label(about_text(prompt, t), "muted", wrap=True, selectable=True))
+        box.addWidget(self.build_chips(t, c))
         if prompt.description:
             box.addSpacing(4)
             box.addWidget(label(prompt.description, "description", wrap=True, selectable=True))
@@ -94,7 +96,12 @@ class DetailPane(QWidget):
         preset = defaults(prompt.body, prompt.negative)
         if names:
             box.addSpacing(16)
-            box.addWidget(label(t("variables"), "heading"))
+            row = QHBoxLayout()
+            row.addWidget(label(t("variables"), "heading"))
+            self.progress = label(name="slotPill")
+            row.addWidget(self.progress)
+            row.addStretch()
+            box.addLayout(row)
             grid = QGridLayout()
             grid.setHorizontalSpacing(16)
             grid.setVerticalSpacing(8)
@@ -110,13 +117,11 @@ class DetailPane(QWidget):
             box.addLayout(grid)
 
         box.addSpacing(16)
-        box.addWidget(divider())
-        box.addSpacing(8)
         self.body = self.negative = self.notes = None
         if prompt.body:
             self.body = PromptText(c)
             self.body.setAccessibleName(t("f_body"))
-            self.body.set_mono(prompt.kind == "code")
+            self.body.set_sheet(mono=prompt.kind == "code")
             box.addWidget(self.body)
         if prompt.negative:
             box.addSpacing(16)
@@ -146,8 +151,31 @@ class DetailPane(QWidget):
         self.meta = label(name="caption", wrap=True)
         box.addWidget(self.meta)
         box.addStretch()
+        self.copied_timer = QTimer(self, singleShot=True, interval=1600)
+        self.copied_timer.timeout.connect(self._copied_over)
         self.show_usage(prompt)
         self.refresh()
+
+    def build_chips(self, t, c):
+        """Kind, collection and tags; a click shows every prompt that shares it."""
+        window, prompt = self.window_, self.prompt
+        row = QWidget()
+        flow = FlowLayout(row)
+
+        def chip(text, picture=None, **only):
+            # A single & would be taken as the sign for a keyboard shortcut.
+            widget = button(text.replace("&", "&&"), lambda: window.show_only(**only), "chip", picture)
+            widget.setToolTip(t("show_only"))
+            widget.setEnabled(not prompt.deleted_at)
+            flow.addWidget(widget)
+        chip(t("kind_" + prompt.kind), icon(prompt.kind, c["ink_soft"]), section=("kind", prompt.kind))
+        if prompt.collection:
+            chip(prompt.collection, icon("archive", c["ink_soft"]), collection=prompt.collection)
+        for tag in prompt.tags:
+            chip(f"#{tag}", tag=tag)
+        if prompt.model:
+            flow.addWidget(label(prompt.model, "chipText", selectable=True))
+        return row
 
     def build_actions(self, t, c):
         window, prompt = self.window_, self.prompt
@@ -158,7 +186,9 @@ class DetailPane(QWidget):
         actions.setSpacing(8)
         picture = icon("copy", c["on_accent"])
         if prompt.body:
-            actions.addWidget(button(t("copy"), window.copy_prompt, "primary", picture))
+            self.main_copy = button(t("copy"), window.copy_prompt, "primary", picture)
+            self.main_copy.setToolTip("Ctrl+Shift+C")
+            actions.addWidget(self.main_copy)
         elif prompt.negative:
             actions.addWidget(button(t("copy_negative"), window.copy_negative, "primary", picture))
         if prompt.body and prompt.negative:
@@ -169,6 +199,21 @@ class DetailPane(QWidget):
             actions.addWidget(button(t("edit"), window.edit_prompt, "ghost"))
         actions.addStretch()
         return bar
+
+    def show_copied(self):
+        """The copy button itself confirms for a moment, where the user is looking."""
+        if not self.main_copy:
+            return
+        t, c = self.window_.settings.t, theme.colors(self.window_.settings.dark)
+        self.main_copy.setMinimumWidth(self.main_copy.width())  # do not jump
+        self.main_copy.setText(t("copied"))
+        self.main_copy.setIcon(icon("check", c["on_accent"]))
+        self.copied_timer.start()
+
+    def _copied_over(self):
+        t, c = self.window_.settings.t, theme.colors(self.window_.settings.dark)
+        self.main_copy.setText(t("copy"))
+        self.main_copy.setIcon(icon("copy", c["on_accent"]))
 
     def show_usage(self, prompt):
         """Dates and counts; copying changes only these, so the page can stay where it is."""
@@ -203,6 +248,38 @@ class DetailPane(QWidget):
             self.body.show_filled(self.prompt.body, self.values())
         if self.negative:
             self.negative.show_filled(self.prompt.negative, self.values())
+        if self.progress:
+            t = self.window_.settings.t
+            left = len(self.fields.keys() - self.values().keys())
+            self.progress.setText(t("blanks_left", n=left) if left else t("blanks_done"))
+            self.progress.setProperty("open", "true" if left else "false")
+            self.progress.style().unpolish(self.progress)
+            self.progress.style().polish(self.progress)
+
+
+class EmptyPane(QWidget):
+    """Shown while no prompt is selected: what to do next, and the keys for it."""
+
+    def __init__(self, window):
+        super().__init__()
+        t = window.settings.t
+        box = QVBoxLayout(self)
+        box.setSpacing(16)
+        box.addStretch()
+        middle = Qt.AlignmentFlag.AlignHCenter
+        mark = QLabel()
+        mark.setPixmap(app_icon().pixmap(QSize(64, 64), window.devicePixelRatioF()))
+        box.addWidget(mark, 0, middle)
+        box.addWidget(label(t("empty_detail"), "empty"), 0, middle)
+        keys = QWidget()
+        grid = QGridLayout(keys)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(8)
+        for row, (text, key) in enumerate(((t("new"), "Ctrl N"), (t("search"), "Ctrl K"))):
+            grid.addWidget(label(text, "muted"), row, 0)
+            grid.addWidget(label(key, "keycap"), row, 1, Qt.AlignmentFlag.AlignRight)
+        box.addWidget(keys, 0, middle)
+        box.addStretch()
 
 
 class BulkPane(QWidget):
@@ -375,10 +452,16 @@ class MainWindow(QMainWindow):
         box.setContentsMargins(12, 16, 12, 12)
         box.setSpacing(4)
 
-        brand = label("PROMPT DB", "wordmark")
+        brand = QHBoxLayout()
         brand.setContentsMargins(8, 4, 0, 12)
-        brand.setToolTip(t("tagline"))
-        box.addWidget(brand)
+        brand.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(app_icon().pixmap(QSize(28, 28), self.devicePixelRatioF()))
+        wordmark = label("PROMPT DB", "wordmark")
+        wordmark.setToolTip(t("tagline"))
+        brand.addWidget(mark)
+        brand.addWidget(wordmark, 1)
+        box.addLayout(brand)
 
         self.collections = QComboBox()
         self.collections.setAccessibleName(t("f_collection"))
@@ -393,7 +476,7 @@ class MainWindow(QMainWindow):
         self.sections.setItemDelegate(NavDelegate(self.sections, self.settings))
         self.sections.setAccessibleName(t("f_kind"))
         self.sections.currentItemChanged.connect(self.choose_section)
-        self.sections.setFixedHeight((len(KINDS) + 3) * NavDelegate.HEIGHT + 4)
+        self.sections.setFixedHeight((len(KINDS) + 3) * NavDelegate.HEIGHT + 2 * GROUP_GAP + 4)
         box.addWidget(self.sections)
 
         self.tags_title = label(t("tags"), "heading")
@@ -572,6 +655,8 @@ class MainWindow(QMainWindow):
             item.setData(FILTER_ROLE, (group, value))
             item.setData(NavDelegate.COUNT_ROLE, count)
             item.setData(NavDelegate.ICON_ROLE, picture)
+            if value == KINDS[0] or group == "trash":
+                item.setData(NavDelegate.GAP_ROLE, GROUP_GAP)
             self.sections.addItem(item)
             if (group, value) == tuple(self.section):
                 self.sections.setCurrentItem(item)
@@ -651,9 +736,7 @@ class MainWindow(QMainWindow):
                 self.show_detail(DetailPane(self, prompt))
             self.detail.set_words(self.delegate.words)
         else:
-            empty = label(self.settings.t("empty_detail"), "empty")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.show_detail(empty)
+            self.show_detail(EmptyPane(self))
 
     def show_detail(self, widget):
         if self.detail:
@@ -696,9 +779,15 @@ class MainWindow(QMainWindow):
         self.settings.set("collection", name)
 
     def clear_filters(self):
-        self.set_collection(None)
-        self.section, self.tags, self.query = ("all", None), [], ""
-        self.settings.set("section", ["all", None])
+        self.show_only()
+
+    def show_only(self, section=("all", None), collection=None, tag=None):
+        """Replace all filters with this one."""
+        self.set_collection(collection)
+        self.section, self.query = section, ""
+        # The list may show another spelling of the same tag.
+        self.tags = [name for name in self.store.tag_counts() if tag and fold(name) == fold(tag)]
+        self.settings.set("section", list(section))
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -923,8 +1012,11 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(render(text, self.detail.values()))
         self.store.mark_used(self.prompt.id)
         missing = self.detail.missing(text)
+        main = text == self.prompt.body
         self.reload_list()
         self.say_copied(missing)
+        if main and isinstance(self.detail, DetailPane):
+            self.detail.show_copied()
 
     def copy_selected(self):
         """All selected prompts as one text, each under its title."""

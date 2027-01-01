@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>PROMPT DB, drawn on a 16 px grid for small sizes</title>
+  <rect width="256" height="256" rx="48" fill="#FFE04A"/>
+  <path fill="#1B1C1A" fill-rule="evenodd" d="M64 48H144A56 56 0 0 1 144 160H64ZM96 80V128H144A24 24 0 0 0 144 80Z"/>
+  <rect x="64" y="176" width="32" height="32" fill="#1B1C1A"/>
+</svg>
