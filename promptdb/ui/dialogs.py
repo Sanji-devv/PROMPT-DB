@@ -3,9 +3,9 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QKeySequence, QShortcut, QTextCharFormat
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
                              QLineEdit, QListWidget, QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import connect
@@ -13,7 +13,7 @@ from ..compare import diff
 from ..covers import IMAGE_TYPES
 from ..store import KINDS, NEGATIVE_KINDS, Store, list_backups
 from . import theme
-from .widgets import PromptText, SlotHighlighter, ask, button, collection_box, dropped_file, label, local_date, divider, kind_icon
+from .widgets import PromptText, SlotHighlighter, ask, button, collection_box, dropped_file, label, load_image, local_date, divider, kind_icon
 
 
 class EditorDialog(QDialog):
@@ -24,7 +24,7 @@ class EditorDialog(QDialog):
         t = self.t = settings.t
         self.save_action = save
         self.setWindowTitle(t("edit_title") if prompt else t("new_title"))
-        self.resize(920, 700)
+        self.resize(1000, 740)
 
         self.title = QLineEdit(prompt.title if prompt else "")
         self.title.setObjectName("titleField")
@@ -47,11 +47,12 @@ class EditorDialog(QDialog):
         self.model.setPlaceholderText(t("h_model"))
         self.notes = self._text(prompt.notes if prompt else "")
         self.notes.setPlaceholderText(t("h_notes"))
-        self.notes.setMaximumHeight(84)
+        self.notes.setMinimumHeight(64)
         self.collection = collection_box(collections, prompt.collection if prompt else collection,
                                          t("h_collection"))
         self.image_path = prompt.image_path if prompt else ""
         self.image_name = label(name="muted")
+        self.cover = label()
         self.remove_image = button(t("remove_image"), lambda: self.set_image(""), "ghost")
         self.problem = label(name="problem")
 
@@ -67,22 +68,24 @@ class EditorDialog(QDialog):
 
         # What you write on the left, how it is filed on the right.
         text = QVBoxLayout()
-        text.setSpacing(12)
+        text.setContentsMargins(28, 24, 28, 20)
+        text.setSpacing(14)
         stack(text, t("f_title"), self.title)
         stack(text, t("f_description"), self.description)
         stack(text, t("f_body"), self.body, 1)
         stack(text, self.negative_label, self.negative)
-        stack(text, t("f_notes"), self.notes)
 
-        side = QWidget()
-        side.setFixedWidth(260)
+        side = QFrame()
+        side.setObjectName("sidePanel")
+        side.setFixedWidth(300)
         about = QVBoxLayout(side)
-        about.setContentsMargins(0, 0, 0, 0)
-        about.setSpacing(12)
+        about.setContentsMargins(20, 24, 20, 20)
+        about.setSpacing(14)
         stack(about, t("f_kind"), self.kind)
-        stack(about, t("f_model"), self.model)
-        stack(about, t("f_collection"), self.collection)
         stack(about, t("f_tags"), self.tags)
+        stack(about, t("f_collection"), self.collection)
+        stack(about, t("f_model"), self.model)
+        stack(about, t("f_notes"), self.notes, 1)
         about.addWidget(label(t("f_image"), "muted"))
         images = QHBoxLayout()
         images.setSpacing(4)
@@ -90,23 +93,26 @@ class EditorDialog(QDialog):
         images.addWidget(self.remove_image)
         images.addStretch()
         about.addLayout(images)
+        about.addWidget(self.cover)
         about.addWidget(self.image_name)
-        about.addStretch()
 
         columns = QHBoxLayout()
-        columns.setSpacing(24)
+        columns.setSpacing(0)
         columns.addLayout(text, 1)
         columns.addWidget(side)
 
         actions = QHBoxLayout()
+        actions.setContentsMargins(28, 12, 20, 12)
+        actions.setSpacing(8)
         actions.addWidget(self.problem, 1)
         actions.addWidget(button(t("cancel"), self.reject))
         self.save_button = button(t("save"), self.submit, "primary")
+        self.save_button.setToolTip("Ctrl+S")
         actions.addWidget(self.save_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 16)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addLayout(columns, 1)
         layout.addWidget(divider())
         layout.addLayout(actions)
@@ -155,6 +161,10 @@ class EditorDialog(QDialog):
         self.image_name.setText(self.image_name.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, 240))
         self.image_name.setToolTip(path)
         self.remove_image.setVisible(bool(path))
+        picture = load_image(path, QSize(258, 130))
+        if picture:
+            self.cover.setPixmap(picture)
+        self.cover.setVisible(bool(picture))
 
     def data(self):
         return {"title": self.title.text().strip(), "kind": self.kind.currentData(),
@@ -403,7 +413,7 @@ class SimilarDialog(QDialog):
             return
         self.members.blockSignals(True)
         self.members.clear()
-        self.members.addItems([f"{p.title}  ·  {self.t('kind_' + p.kind)}" for p in self.found[row]])
+        self.members.addItems([f"{p.title}    {self.t('kind_' + p.kind)}" for p in self.found[row]])
         self.members.setCurrentRow(0)
         self.members.blockSignals(False)
         self.show_member(0)

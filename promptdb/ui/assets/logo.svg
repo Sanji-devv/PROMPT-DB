@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <title>PROMPT DB</title>
-  <rect width="256" height="256" rx="58" fill="#FFE04A"/>
-  <path fill="#1B1C1A" fill-rule="evenodd" d="M62 54A12 12 0 0 1 74 42H142A58 58 0 0 1 142 158H74A12 12 0 0 1 62 146ZM102 81V119H142A19 19 0 0 0 142 81Z"/>
-  <rect x="62" y="174" width="40" height="40" rx="9" fill="#1B1C1A"/>
+  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8C3577"/><stop offset="1" stop-color="#541A46"/></linearGradient></defs>
+  <rect width="256" height="256" rx="58" fill="url(#tile)"/>
+  <!-- an opening brace whose upper arm runs on into the bowl of a P, around a yellow blank -->
+  <path d="M130 212H120A30 30 0 0 1 90 182V158A30 30 0 0 0 60 128A30 30 0 0 0 90 98V74A30 30 0 0 1 120 44H146A54 54 0 0 1 146 152H92" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#FFFFFF" d="M80 98H105V166H80Z"/>
+  <path fill="#FFE04A" d="M117 79A8 8 0 0 1 125 71H146A27 27 0 0 1 146 125H125A8 8 0 0 1 117 117Z"/>
 </svg>

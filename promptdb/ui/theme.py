@@ -1,34 +1,35 @@
 """Palette, typography and Qt stylesheet.
 
-Everything is a neutral grey. The only bright colour is the highlighter yellow
-of a {{blank}}, so the part of a prompt that still needs you is what stands out.
+A tinted desk with one white sheet on it. Whatever is chosen turns into the same
+white paper. Plum marks what you can press; the yellow of the logo is kept for
+{{blanks}}, so the part of a prompt that still needs you is what stands out.
 """
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFont
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
 LIGHT = dict(
-    ground="#F3F3F1",      # sidebar
-    list_bg="#FAFAF9",     # list pane
-    surface="#FFFFFF",     # reading pane, inputs
-    raised="#F3F3F1",      # code blocks, keycaps
-    ink="#1B1C1A",         # primary text
-    ink_soft="#434541",    # secondary text
-    muted="#686A66",       # metadata, captions
-    line="#E6E6E3",        # hairlines
-    line_strong="#D2D3CF", # input borders
-    accent="#1B1C1A",      # primary button, focus, checked
-    accent_hover="#3A3C38",
+    ground="#ECE9EF",      # the desk: window background
+    surface="#FFFFFF",     # the sheet, inputs, chosen rows
+    raised="#F5F2F7",      # fill area, code, chips
+    ink="#231A29",         # primary text
+    ink_soft="#4B3F52",    # secondary text
+    muted="#6A5F71",       # metadata, captions
+    line="#DDD7E2",        # hairlines
+    line_strong="#C4BBCB", # input borders
+    accent="#6A2458",      # primary button, focus, checked
+    accent_hover="#873472",
     on_accent="#FFFFFF",
-    selected="#E7E7E4",
-    hover="#EEEEEB",
-    slot="#FFE54A",        # a blank that is still open
+    selected="#E3DBE8",
+    hover="#E2DCE7",
+    slot="#FFE04A",        # a blank that is still open
     slot_ink="#2A2500",
-    filled="#FFF6BF",      # a blank that has a value
+    filled="#FFF4B8",      # a blank that has a value
     filled_ink="#2A2500",
-    match="#D5D7D2",       # search words found in a text
+    match="#E3C8EC",       # search words found in a text
     danger="#B3261E",
     danger_soft="#FBECEA",
     added="#1D6B43",       # text added since an old version
@@ -36,34 +37,46 @@ LIGHT = dict(
 )
 
 DARK = dict(
-    ground="#151615",
-    list_bg="#1A1B1A",
-    surface="#1F201F",
-    raised="#282928",
-    ink="#EDEEEB",
-    ink_soft="#C6C8C3",
-    muted="#9C9E99",
-    line="#2D2F2D",
-    line_strong="#414340",
-    accent="#EDEEEB",
-    accent_hover="#FFFFFF",
-    on_accent="#1B1C1A",
-    selected="#313331",
-    hover="#262826",
-    slot="#F2D93B",
+    ground="#17121A",
+    surface="#231D27",
+    raised="#2D2632",
+    ink="#F1ECF4",
+    ink_soft="#CFC6D5",
+    muted="#A498AC",
+    line="#382F3E",
+    line_strong="#524759",
+    accent="#E3A6D3",
+    accent_hover="#F0BEE2",
+    on_accent="#2A0F23",
+    selected="#40364A",
+    hover="#2A232F",
+    slot="#F5D63C",
     slot_ink="#211D00",
-    filled="#4B4417",
-    filled_ink="#F7EDA6",
-    match="#50534F",
+    filled="#51460F",
+    filled_ink="#FBEDA3",
+    match="#654A74",
     danger="#F0918A",
     danger_soft="#3A2321",
     added="#8BD3AB",
     added_soft="#1F3529",
 )
 
-BODY = "Segoe UI"
-DISPLAY = '"Segoe UI Variable Display", "Segoe UI"'  # large text; Windows 10 has only the second
-MONO = "Cascadia Mono, Consolas"
+# The first family exists on Windows 11 only.
+BODY = ["Segoe UI Variable Text", "Segoe UI"]
+DISPLAY = ["Segoe UI Variable Display", "Segoe UI"]
+MONO = ["Cascadia Mono", "Consolas"]
+
+
+def font(size, weight=QFont.Weight.Normal) -> QFont:
+    """The interface font, for text that is painted by hand."""
+    result = QFont(BODY)
+    result.setPointSizeF(size)
+    result.setWeight(weight)
+    return result
+
+
+def family(names) -> str:
+    return ", ".join(f'"{name}"' for name in names)
 
 
 def colors(dark: bool) -> dict:
@@ -80,24 +93,36 @@ def stylesheet(dark: bool) -> str:
     c = colors(dark)
     chevron = (ASSETS / f"chevron-{'dark' if dark else 'light'}.svg").as_posix()
     check = (ASSETS / f"check{'-dark' if dark else ''}.svg").as_posix()
-    # Text sizes: 8.5 caption, 9.5 interface, 11 reading, 20 title. Weights: 400 and 600.
+    # Text sizes: 8.5 caption, 9.5 interface, 11 reading, 22 title. Weights: 400 and 600.
     return f"""
     * {{
-        font-family: "{BODY}";
+        font-family: {family(BODY)};
         font-size: 9.5pt;
         color: {c['ink']};
     }}
     QMainWindow, QDialog, QMessageBox {{ background: {c['surface']}; }}
-    #sidebar {{ background: {c['ground']}; border-right: 1px solid {c['line']}; }}
-    #listPane {{ background: {c['list_bg']}; border-right: 1px solid {c['line']}; }}
-    #detailPane, #detailBody {{ background: {c['surface']}; }}
-    #actionBar {{ background: {c['surface']}; border-top: 1px solid {c['line']}; }}
+    #desk {{ background: {c['ground']}; }}
+    #sheet {{
+        background: {c['surface']};
+        border: 1px solid {c['line']};
+        border-radius: 14px;
+    }}
+    #detailBody {{ background: {c['surface']}; }}
+    #dock {{
+        background: {c['raised']};
+        border-top: 1px solid {c['line']};
+        border-bottom-left-radius: 13px;
+        border-bottom-right-radius: 13px;
+    }}
+    #dockFields {{ background: {c['raised']}; }}
+    #sidePanel {{ background: {c['raised']}; border-left: 1px solid {c['line']}; }}
+    #popup {{ background: {c['surface']}; border: 1px solid {c['line_strong']}; }}
     QLabel, QCheckBox {{ background: transparent; }}
     QScrollArea {{ border: none; background: transparent; }}
-    QSplitter::handle {{ background: transparent; width: 1px; }}
+    QSplitter::handle {{ background: transparent; }}
 
-    #wordmark {{ font-family: {DISPLAY}; font-size: 12pt; font-weight: 600; }}
-    #title {{ font-family: {DISPLAY}; font-size: 20pt; font-weight: 600; }}
+    #wordmark {{ font-family: {family(DISPLAY)}; font-size: 13pt; font-weight: 600; }}
+    #title {{ font-family: {family(DISPLAY)}; font-size: 22pt; font-weight: 600; }}
     #subtitle {{ font-size: 11pt; font-weight: 600; }}
     #heading {{ font-size: 9.5pt; font-weight: 600; color: {c['ink_soft']}; }}
     #caption {{ font-size: 8.5pt; color: {c['muted']}; }}
@@ -130,10 +155,10 @@ def stylesheet(dark: bool) -> str:
         padding: 4px 4px;
     }}
     #quick {{
-        background: {c['list_bg']};
+        background: {c['ground']};
         border: 1px solid {c['line_strong']};
     }}
-    #quickForm {{ background: {c['list_bg']}; }}
+    #quickForm {{ background: {c['ground']}; }}
     #divider {{
         background: {c['line']};
         min-height: 1px;
@@ -143,7 +168,7 @@ def stylesheet(dark: bool) -> str:
     QPushButton {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 7px 14px;
         min-height: 20px;
     }}
@@ -151,33 +176,40 @@ def stylesheet(dark: bool) -> str:
     QPushButton:pressed {{ background: {c['selected']}; }}
     QPushButton:focus, QMessageBox QPushButton:default {{ border-color: {c['accent']}; }}
     QPushButton:disabled {{ color: {c['muted']}; border-color: {c['line']}; }}
-    QPushButton#primary, QPushButton#primaryIcon {{
+    QPushButton#primary {{
         background: {c['accent']};
         color: {c['on_accent']};
         border-color: {c['accent']};
         font-weight: 600;
     }}
-    QPushButton#primary:hover, QPushButton#primaryIcon:hover {{
+    QPushButton#primary:hover {{
         background: {c['accent_hover']};
         border-color: {c['accent_hover']};
     }}
-    QPushButton#primary:focus, QPushButton#primaryIcon:focus {{ border: 2px solid {c['muted']}; }}
+    QPushButton#primary:focus {{ border: 2px solid {c['muted']}; }}
     QPushButton#primary:focus {{ padding: 6px 13px; }}
     QPushButton#primary:disabled {{
         background: {c['raised']};
         color: {c['muted']};
         border-color: {c['line']};
     }}
-    QPushButton#ghost, QPushButton#iconBtn, QPushButton#sidebarBtn, QPushButton#danger {{
+    QPushButton#ghost, QPushButton#iconBtn, QPushButton#filter, QPushButton#danger {{
         background: transparent;
         border-color: transparent;
     }}
     QPushButton#ghost {{ color: {c['ink_soft']}; padding: 7px 12px; }}
-    QPushButton#primaryIcon, QPushButton#iconBtn {{ padding: 0px; }}
-    QPushButton#sidebarBtn {{
+    QPushButton#iconBtn {{ padding: 0px; }}
+    QPushButton#filter {{
         color: {c['ink_soft']};
-        padding: 5px 8px;
-        text-align: left;
+        border-radius: 15px;
+        min-height: 18px;
+        padding: 5px 12px;
+    }}
+    QPushButton#filter:checked {{
+        background: {c['surface']};
+        border-color: {c['line_strong']};
+        color: {c['accent']};
+        font-weight: 600;
     }}
     QPushButton#chip {{
         background: {c['raised']};
@@ -192,11 +224,11 @@ def stylesheet(dark: bool) -> str:
     QPushButton#chip:focus {{ border-color: {c['accent']}; }}
     QPushButton#chip:disabled {{ color: {c['muted']}; }}
     QPushButton#danger {{ color: {c['danger']}; }}
-    QPushButton#ghost:hover, QPushButton#iconBtn:hover, QPushButton#sidebarBtn:hover {{
+    QPushButton#ghost:hover, QPushButton#iconBtn:hover, QPushButton#filter:hover:!checked {{
         background: {c['hover']};
     }}
     QPushButton#danger:hover {{ background: {c['danger_soft']}; }}
-    QPushButton#ghost:focus, QPushButton#iconBtn:focus, QPushButton#sidebarBtn:focus {{
+    QPushButton#ghost:focus, QPushButton#iconBtn:focus, QPushButton#filter:focus {{
         border-color: {c['accent']};
     }}
     QPushButton#danger:focus {{ border-color: {c['danger']}; }}
@@ -228,7 +260,7 @@ def stylesheet(dark: bool) -> str:
     QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
         background: {c['surface']};
         border: 1px solid {c['line_strong']};
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 7px 10px;
         selection-background-color: {c['accent']};
         selection-color: {c['on_accent']};
@@ -240,7 +272,15 @@ def stylesheet(dark: bool) -> str:
     QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
         border-color: {c['accent']};
     }}
-    QLineEdit#titleField {{ font-size: 11pt; font-weight: 600; }}
+    QLineEdit#titleField {{ font-size: 14pt; font-weight: 600; }}
+    QLineEdit#search {{
+        border-color: {c['line']};
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-size: 11pt;
+    }}
+    QLineEdit#search:hover {{ border-color: {c['line_strong']}; }}
+    QLineEdit#search:focus {{ border-color: {c['accent']}; }}
     QComboBox QLineEdit, QComboBox QLineEdit:hover, QComboBox QLineEdit:focus {{
         border: none;
         padding: 0px;
@@ -281,7 +321,7 @@ def stylesheet(dark: bool) -> str:
     }}
     #promptText:focus {{ border-bottom-color: {c['line_strong']}; }}
     #promptText[sheet="true"] {{
-        background: {c['list_bg']};
+        background: {c['ground']};
         border: 1px solid {c['line']};
         border-radius: 10px;
         padding: 16px 20px;
@@ -289,7 +329,7 @@ def stylesheet(dark: bool) -> str:
     #promptText[sheet="true"]:focus {{ border-color: {c['muted']}; }}
     #promptText[mono="true"] {{
         background: {c['raised']};
-        font-family: {MONO};
+        font-family: {family(MONO)};
         font-size: 9.5pt;
     }}
 
@@ -365,9 +405,11 @@ def stylesheet(dark: bool) -> str:
         height: 0;
     }}
 
-    #noticeBar {{
-        background: {c['accent']};
-        color: {c['on_accent']};
+    #toast {{
+        background: {c['ink']};
+        color: {c['surface']};
+        border-radius: 10px;
+        padding: 10px 16px;
     }}
     QToolTip {{
         background: {c['ink']};

@@ -3,6 +3,8 @@ from PyQt6.QtCore import QByteArray, QRectF, Qt
 from PyQt6.QtGui import QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 
+from . import theme
+
 SHAPES = dict(
     all='<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>',
     favorite='<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01Z"/>',
@@ -22,6 +24,9 @@ SHAPES = dict(
     # actions
     search='<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     plus='<path d="M5 12h14"/><path d="M12 5v14"/>',
+    close='<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    chevron='<path d="m6 9 6 6 6-6"/>',
+    menu='<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
     check='<path d="M20 6 9 17l-5-5"/>',
     more='<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     copy='<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
@@ -31,6 +36,10 @@ SHAPES = dict(
         '<path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>',
     moon='<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
 )
+
+
+def app_icon() -> QIcon:
+    return QIcon(str(theme.ASSETS / "icon.ico"))
 
 
 def paint_icon(painter, name, color, rect, filled=False):

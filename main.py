@@ -67,7 +67,7 @@ def main():
         if not migrated:
             tell(window, settings.t("migrate_failed"))
         server = listen(window.reveal)
-        # The app can stay open for days next to the clock.
+        # The app can stay open for days.
         timer = QTimer(interval=60 * 60 * 1000)
         timer.timeout.connect(backup_daily)
         timer.start()

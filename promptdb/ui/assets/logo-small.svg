@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <title>PROMPT DB, drawn on a 16 px grid for small sizes</title>
-  <rect width="256" height="256" rx="48" fill="#FFE04A"/>
-  <path fill="#1B1C1A" fill-rule="evenodd" d="M64 48H144A56 56 0 0 1 144 160H64ZM96 80V128H144A24 24 0 0 0 144 80Z"/>
-  <rect x="64" y="176" width="32" height="32" fill="#1B1C1A"/>
+  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8C3577"/><stop offset="1" stop-color="#541A46"/></linearGradient></defs>
+  <rect width="256" height="256" rx="48" fill="url(#tile)"/>
+  <path fill="#FFFFFF" d="M80 32H152A64 64 0 0 1 152 160H112V192H144V224H112A32 32 0 0 1 80 192V144H48V112H80Z"/>
+  <path fill="#FFE04A" d="M112 64H152A32 32 0 0 1 152 128H112Z"/>
 </svg>

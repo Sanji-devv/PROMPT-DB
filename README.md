@@ -5,17 +5,17 @@ Yerel olarak çalışan, her tür yapay zekâ promptunu saklayan ve yerel yapay 
 ## Özellikler
 
 - **Her tür prompt:** Görsel, video, müzik/ses, sohbet, sistem, kod, yazı ve diğer.
-- **Üç bölmeli modern arayüz:** Türler ve etiketler / arama ve sıralama / detay ve kopyalama.
+- **Bul, doldur, kopyala:** Üstte arama ve tek tıkla filtreler, solda liste, sağda prompt. Boşluklar ve kopyala düğmesi her zaman promptun altında durur.
+- **Klavyeyle kullanım:** `Ctrl+K` ara, `↑ ↓` gez, `Enter` prompta geç, `Ctrl+Enter` kopyala, `Ctrl+N` yeni prompt, `Ctrl+E` düzenle.
 - **Açık ve koyu tema, Türkçe ve İngilizce:** Ayarlar anında uygulanır ve kaydedilir.
 - **Türkçe duyarsız arama:** Başlık, metin, açıklama ve etiketlerde `İ/ı/I` ve aksan duyarsız arama.
 - **`{{değişken}}` şablonları:** Değişkenler renkle vurgulanır, kopyalamadan önce doldurulabilir. `{{dil=Türkçe}}` yazımı varsayılan değer verir.
 - **Hızlı kopyalama:** Uygulama açıkken herhangi bir programda `Ctrl+Alt+P` ile küçük arama penceresi açılır; boşluklar doldurulup prompt kopyalanır (Windows).
-- **Arka planda çalışma:** Pencere kapanınca saatin yanında çalışmayı sürdürür; Arşiv menüsünden kapatılabilir.
 - **Tek dosyada tam yedek:** Promptlar, geçmiş ve kapaklar bir `.zip` dosyasına kaydedilip başka bilgisayarda yüklenebilir.
 - **Benzer promptlar:** Aynı ya da çok benzer kayıtlar bulunup birleştirilebilir.
 - **Örnek promptlar:** Boş arşive tek tıkla eklenir.
 - **Arama vurgusu:** Aranan kelimeler listede ve metinde işaretlenir.
-- **Koleksiyonlar:** Promptlar proje veya konuya göre toplanır; sol üstten seçilen koleksiyon bütün ekranı süzer.
+- **Koleksiyonlar:** Promptlar proje veya konuya göre toplanır; üstten seçilen koleksiyon bütün ekranı süzer.
 - **Çoklu etiket:** Seçilen etiketlerin hepsini taşıyan promptlar listelenir.
 - **Toplu işlem:** Ctrl veya Shift ile seçilen promptları birlikte kopyalama, etiketleme, tür değiştirme, dışa aktarma ve silme.
 - **Sürüm karşılaştırma:** Eski sürümle şimdiki arasındaki farklar kelime kelime gösterilir.
